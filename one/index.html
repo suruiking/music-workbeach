@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>音乐视频工作台 · MELLOW</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#333061;--muted:#817ba7;--line:#cecbea;--surface:#f7f6ff;--accent:#8973dc}
+body{margin:0;color:var(--ink);font:14px "Microsoft YaHei","Segoe UI",Arial,sans-serif;background:radial-gradient(ellipse at 92% 80%,#e2d7f3 0,transparent 43%),radial-gradient(ellipse at 6% 10%,#e4cdeb 0,transparent 45%),#e6e7f6;background-image:linear-gradient(90deg,#fff3 1px,transparent 1px),linear-gradient(#fff3 1px,transparent 1px),radial-gradient(ellipse at 92% 80%,#e2d7f3 0,transparent 43%),radial-gradient(ellipse at 6% 10%,#e4cdeb 0,transparent 45%);background-size:48px 48px,48px 48px,auto,auto}
+button,input{font:inherit}
+button{cursor:pointer;color:inherit}
+.brand{display:flex;align-items:center;gap:12px}
+.disc{width:37px;height:37px;background:conic-gradient(from 20deg,#f4bfe6,#fdfcff,#9f9bdf,#eceeff,#bdc8ef,#fdfcff,#f4bfe6);border:1px solid #fff;border-radius:50%;box-shadow:0 1px 5px #7570be55;position:relative;display:grid;place-items:center}
+.disc:after{content:"";width:9px;height:9px;border:1px solid #ad98c6;background:#e6dfe9;border-radius:50%}
+.wordmark{font-family:Arial,sans-serif;font-weight:900;letter-spacing:-1.6px;font-style:italic;font-size:27px;line-height:1;color:#4e467f;text-shadow:1px 1px #fff}
+.brand span{font-size:11px;color:#77719e;letter-spacing:1.1px;margin-left:2px}
+header{height:66px;border-bottom:1px solid #c4bedc8a;padding:0 37px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(180deg,#fff8,#fff3)}
+.header-title{font-size:16px;font-weight:600;padding-left:18px;margin-left:7px;border-left:1px solid #aaa1cc}
+.status{display:flex;gap:12px;align-items:center}
+.status .online{display:flex;align-items:center;color:#6d6791;gap:6px;font-size:12px}
+.online i{width:8px;height:8px;border-radius:50%;background:#75a893;box-shadow:0 0 0 3px #9bd1be41}
+.pill{border:1px solid #c8c4e5;border-radius:40px;padding:9px 16px;background:linear-gradient(#fff,#e8e3fa);box-shadow:inset 0 1px 0 #fff,0 2px 4px #867fa22b;font-weight:700;font-size:12px}
+.workspace{max-width:1320px;margin:20px auto 0;padding:0 22px;display:grid;grid-template-columns:314px minmax(0,1fr);gap:22px}
+.panel{border:1px solid #bdb7da;background:linear-gradient(160deg,#fbfaff,#f3f1fc);box-shadow:0 9px 18px #72649e20,inset 0 0 0 2px #ffffffa0;border-radius:18px;overflow:hidden}
+.left{padding:0 18px 18px;min-height:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;height:55px;margin:0 -18px 16px;padding:0 18px;background:linear-gradient(#fbfaff,#e7e3f5);border-bottom:1px solid #d2cce5}
+.panel-head h2,.stage-head h2{font-size:15px;margin:0;font-weight:750;letter-spacing:.1px}
+.panel-head .grip{color:#a19ac8;font-size:19px;letter-spacing:1px}
+.section-title{font-size:12px;color:#7b73a4;letter-spacing:.7px;font-weight:700;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between}
+.section-title span{font-size:11px;color:#9689bc;letter-spacing:0;font-weight:400}
+.file{height:52px;background:linear-gradient(180deg,#fff,#eeebfb);border:1px solid #d6d0e9;box-shadow:inset 0 1px 0 #fff;border-radius:10px;display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:6px 8px}
+.file-icon{display:grid;place-items:center;background:linear-gradient(150deg,#f9f4ff,#b9b8ed);width:37px;height:37px;border-radius:8px;color:#6b5cb1;font-size:19px;flex-shrink:0;box-shadow:inset 0 1px 0 #fff}
+.file-icon.art{background:url('../media/cover.jpg') center/cover;border:1px solid #b6bde4}
+.file-icon.lyric{background:linear-gradient(150deg,#fef6fe,#e6cbe7);font-size:12px;font-weight:700;color:#9a69a2}
+.filename{min-width:0;flex:1;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.filename small{display:block;color:#8b84ae;font-size:10px;margin-top:3px;font-weight:400}
+.file button{background:linear-gradient(#fbfaff,#ddd7f1);border:1px solid #cec6e7;border-radius:7px;padding:5px 9px;font-size:11px;flex-shrink:0}
+.divider{height:1px;background:#ddd8ed;margin:18px 0}
+label{font-size:12px;color:#6e6599;font-weight:600;display:block;margin:10px 0 6px}
+.text-field{width:100%;border:1px solid #cec8e3;background:linear-gradient(#ece9fa,#fcfbff);height:36px;padding:0 10px;border-radius:8px;color:#4e477e;outline:none;box-shadow:inset 0 2px 3px #b4abd329;font-size:13px}
+.control-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;color:#716895;font-size:12px}
+.control-row strong{font-variant-numeric:tabular-nums;font-size:11px;color:#8879cf}
+.track{height:8px;background:#dcd6ec;border-radius:20px;margin:0 0 17px;box-shadow:inset 0 1px 2px #8271ad2b;position:relative}
+.track .fill{position:absolute;width:64%;height:100%;border-radius:20px;background:linear-gradient(#bcb7f2,#8273d8)}
+.track .fill:after{content:"";position:absolute;right:-6px;top:-4px;background:linear-gradient(#fff,#b9a9eb);width:14px;height:14px;border-radius:50%;border:1px solid #a293d2;box-shadow:0 1px 3px #836a9f3a}
+.switch{width:37px;height:20px;background:linear-gradient(#c0b0ef,#8d78d5);border:1px solid #8876cc;border-radius:20px;display:flex;align-items:center;justify-content:flex-end;padding:2px;box-shadow:inset 0 1px 2px #6c5aa5}
+.switch i{width:14px;height:14px;border-radius:50%;background:linear-gradient(#fff,#e4d9fa);box-shadow:0 1px 3px #6d5c9b}
+.main{padding:0 18px 14px}
+.stage-head{height:55px;margin:0 -18px 0;padding:0 18px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(#fbfaff,#e7e3f5);border-bottom:1px solid #d2cce5}
+.stage-label{display:flex;align-items:center;gap:10px}
+.stage-label i{font-style:normal;color:#8c79d1;font-size:15px}
+.stage-tools{display:flex;align-items:center;gap:10px;color:#7c71a3;font-size:12px}
+.stage-tools .select{background:linear-gradient(#fff,#eeebfa);border:1px solid #d5cee9;border-radius:6px;padding:5px 9px;font-size:12px}
+.preview-shell{margin:18px 0 11px;background:#aaa5c0;padding:5px;border-radius:12px;border:1px solid #9892b0;box-shadow:inset 0 2px 5px #524b7950,0 1px 0 #fff}
+.preview{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:8px;background:#282c55;isolation:isolate;color:#fff}
+.preview:before{content:"";position:absolute;inset:-12%;background:url('../media/cover.jpg') center 43%/cover;filter:blur(33px);transform:scale(1.12);z-index:-2}
+.preview:after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,#1a235966 0%,#342b5c66 40%,#162b58ae 100%);z-index:-1}
+.video-inner{position:absolute;inset:9% 6% 5%;display:grid;grid-template-columns:41% 1fr;gap:6%;align-items:center}
+.album-area{display:flex;flex-direction:column;min-width:0}
+.album{position:relative;border-radius:10px;background:#bcb8dc;border:1px solid #fff7;box-shadow:0 12px 25px #12163a85;aspect-ratio:1;overflow:hidden}
+.album img{object-fit:cover;width:100%;height:100%;display:block}
+.album-tag{font-family:Arial,sans-serif;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase;letter-spacing:1.2px;color:#fbf3fdcc;font-size:9px;margin-top:10px}
+.album-tag .sparkle{font-size:14px}
+.video-content{height:100%;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.music-label{color:#efe3ffbb;font:10px Arial,sans-serif;letter-spacing:2.8px;font-weight:600;margin-bottom:14px}
+.track-title{font-family:"Yu Gothic","Microsoft YaHei",Arial,sans-serif;font-size:clamp(24px,3.25vw,43px);line-height:1.04;letter-spacing:-1.5px;margin:0 0 6px;font-weight:760;text-shadow:0 2px 14px #2d1d5977}
+.track-trans{font-family:Arial,sans-serif;font-size:clamp(17px,2.1vw,29px);font-weight:650;color:#f2e6f6;letter-spacing:-.4px;margin:0 0 10px}
+.artist{font:12px Arial,sans-serif;font-weight:600;letter-spacing:2px;color:#f8eafaad}
+.lyrics{margin:30px 0 22px;border-left:1px solid #fbd4f0aa;padding-left:16px}
+.prev-lyric{font-size:12px;color:#f5effa7a;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lyric-ja{font-size:clamp(14px,1.55vw,22px);font-weight:650;line-height:1.28;margin:13px 0 5px;letter-spacing:.2px}
+.lyric-cn{color:#f9d4e9;font-size:clamp(11px,1.16vw,16px);margin-bottom:13px}
+.waveform{height:45px;display:flex;align-items:center;gap:2px;opacity:.9;max-width:100%;overflow:hidden}
+.waveform b{display:block;flex:1;min-width:1px;border-radius:3px;background:linear-gradient(#fff4ef,#e3b4ec,#b7d8ff);box-shadow:0 0 5px #f7dbff33}
+.video-progress{height:3px;background:#ebdcfa55;border-radius:9px;margin-top:10px}
+.video-progress span{width:42%;display:block;height:100%;border-radius:9px;background:#fff2f7}
+.video-times{display:flex;justify-content:space-between;font:10px Arial,sans-serif;color:#f5effcdf;margin-top:7px;font-variant-numeric:tabular-nums}
+.video-caption{display:flex;justify-content:space-between;align-items:center;font:10px Arial,sans-serif;color:#f4eafb88;letter-spacing:2px;position:absolute;top:3.4%;left:6%;right:6%}
+.video-caption span{display:flex;align-items:center;gap:6px}
+.video-caption i{width:6px;height:6px;border-radius:50%;background:#f9b7db}
+.playbar{display:flex;align-items:center;gap:14px;padding:0 4px 12px}
+.transport{display:flex;align-items:center;gap:10px}
+.icon-btn{border:1px solid #d0c8e7;background:linear-gradient(#fff,#e1dbf5);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#7768bd;padding:0;box-shadow:0 2px 3px #9585b529}
+.play{width:46px;height:46px;border:1px solid #927bc8;background:linear-gradient(#eabced 0%,#b193e1 49%,#937bd5 51%,#bbaafa 100%);color:#fff;text-shadow:0 1px 2px #7455a5;box-shadow:inset 0 1px 0 #fff9,0 3px 6px #73649e55;display:grid;place-items:center;border-radius:50%;font-size:18px;margin:0 3px}
+.playbar .time{color:#5c4e91;font:700 12px Arial,sans-serif;white-space:nowrap}
+.playbar .time b{color:#8e7ac4;font-weight:400}
+.seek{flex:1;height:8px;border-radius:10px;position:relative;background:#ded9ed;box-shadow:inset 0 1px 2px #8175a141}
+.seek:after{content:"";display:block;height:100%;width:42%;border-radius:10px;background:linear-gradient(#cbbff4,#8673d4)}
+.seek i{position:absolute;left:42%;top:50%;transform:translate(-50%,-50%);width:15px;height:15px;background:linear-gradient(#fff,#ccc0f2);border:1px solid #ac99d8;border-radius:50%;z-index:2;box-shadow:0 1px 2px #7560a3}
+.volume{display:flex;align-items:center;gap:7px;color:#8c7ec0;font-size:16px}
+.volume span{width:56px;height:5px;background:linear-gradient(90deg,#ad98df 75%,#ddd6ed 0);border-radius:5px}
+.timeline{border:1px solid #ccc4e3;border-radius:10px;background:linear-gradient(#f6f4ff,#eeebf9);padding:11px 13px 12px;position:relative}
+.timeline-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#8074b0;margin-bottom:8px}
+.timeline-head strong{font-size:12px;color:#6c6199}
+.ruler{display:flex;justify-content:space-between;border-bottom:1px solid #c8c0de;padding-bottom:4px;font:10px Arial,sans-serif;color:#958bb7}
+.audio-wave{height:36px;display:flex;align-items:center;gap:2px;background:linear-gradient(90deg,#d2caf3 42%,#e3def5 42%);border:1px solid #bdb2e2;border-radius:6px;margin-top:6px;padding:3px 4px;overflow:hidden}
+.audio-wave b{flex:1;min-width:1px;background:#9b8bcd;display:block;border-radius:2px}
+.markers{display:flex;gap:3px;margin-top:5px}
+.markers span{flex:1;background:#eee2f1;border:1px solid #dbcbe9;padding:5px 5px;border-radius:4px;font-size:10px;color:#9178a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.markers span:nth-child(4){background:#e2d8f9;color:#7160ac;border-color:#aa9ada}
+.playhead{position:absolute;left:42.4%;top:37px;bottom:8px;width:1px;background:#ac80d9;z-index:2;box-shadow:0 0 4px #9e65d888}
+.playhead:before{content:"";position:absolute;width:8px;height:8px;background:#ae8ee1;left:-3.5px;top:0;transform:rotate(45deg)}
+footer{max-width:1320px;margin:14px auto 0;padding:0 22px;display:flex;justify-content:space-between;font:12px Arial,"Microsoft YaHei",sans-serif;color:#8b81aa}
+footer strong{letter-spacing:.7px;font-style:italic;font-weight:700}
+@media(max-width:900px){.workspace{display:block}.left{margin-bottom:15px;min-height:0}.main{padding:0 12px 14px}.video-content .lyrics{margin:10px 0}header{padding:0 18px}.volume{display:none}}
+
+/* Interactive controls and narrow layouts */
+[hidden]{display:none!important}
+.primary{background:linear-gradient(#f4d8f6,#c0a9ed 49%,#a68ae0 51%,#cab4f0);border-color:#a78fcf;color:#362b65}
+button:hover:not(:disabled){filter:brightness(1.04);border-color:#9c88cb}
+button:disabled{opacity:.56;cursor:wait}
+button:focus-visible,input:focus-visible{outline:2px solid #6a42cd;outline-offset:3px}
+.text-field:focus{border-color:#8973dc}
+.file-icon.art{background-image:var(--cover-art,url('../media/cover.jpg'))}
+.filename>span{display:block;overflow:hidden;text-overflow:ellipsis}
+.notice{padding:8px 10px;margin:8px 0 0;border-radius:8px;background:#ece6fc;font-size:12px;color:#5a458b;overflow-wrap:anywhere}
+.notice[data-error="true"]{background:#fae6ef;color:#8a365c}
+.control-row label{margin:0;font-weight:500}
+.control-row output{font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;color:#6d5cb4}
+.range{--fill:0%;appearance:none;-webkit-appearance:none;height:8px;border:0;border-radius:20px;background:linear-gradient(90deg,#9a82dd 0%,#b5a5ed var(--fill),#ddd7ed var(--fill));box-shadow:inset 0 1px 2px #8271ad2b;cursor:pointer;margin:0;min-width:0}
+.range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:16px;height:16px;border:1px solid #a293d2;border-radius:50%;background:linear-gradient(#fff,#c6b8ee);box-shadow:0 1px 3px #836a9f4a}
+.range::-moz-range-thumb{width:14px;height:14px;border:1px solid #a293d2;border-radius:50%;background:linear-gradient(#fff,#c6b8ee)}
+.effect-range{width:100%;margin:0 0 19px}
+.switch{appearance:none;-webkit-appearance:none;position:relative;margin:0;flex-shrink:0;background:#dcd6eb;cursor:pointer}
+.switch:checked{background:linear-gradient(#c0b0ef,#8d78d5)}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:linear-gradient(#fff,#e4d9fa);box-shadow:0 1px 3px #6d5c9b;transition:transform .16s ease}
+.switch:checked::after{transform:translateX(17px)}
+.ratio{border:1px solid #ded9ef;background:#f6f4ff;padding:5px 9px;border-radius:6px}
+.preview{container-type:inline-size;--blur-strength:3.33cqw;--dim:.45}
+.preview:before{background-image:var(--cover-art,url('../media/cover.jpg'));filter:blur(var(--blur-strength))}
+.preview:after{background:linear-gradient(135deg,#1a235944 0%,#342b5c44 40%,#162b5888 100%),rgba(11,12,32,var(--dim))}
+.preview:fullscreen{width:min(100vw,calc(100vh * var(--preview-ratio,1.7777778)));height:min(100vh,calc(100vw / var(--preview-ratio,1.7777778)));margin:auto;border-radius:0}
+.preview-shell[data-ratio="9:16"]{max-width:330px;margin-inline:auto}
+.preview-shell[data-ratio="4:3"]{max-width:720px;margin-inline:auto}
+.preview-shell[data-ratio="3:4"]{max-width:430px;margin-inline:auto}
+.preview[data-layout="canvas"] .video-caption,.preview[data-layout="canvas"] .video-inner{display:none}
+#ratio-preview{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage-tools select.ratio{font:inherit;color:var(--ink);cursor:pointer}
+.preview::backdrop{background:#17152a}
+.album{border-radius:1.05cqw}
+.album-tag{font-size:1.02cqw;margin-top:1.05cqw;gap:8px}
+.album-tag span:first-child,.artist,.track-title,.track-trans{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album-tag .sparkle{font-size:1.4cqw}
+.music-label{font-size:1.02cqw;margin-bottom:1.4cqw;letter-spacing:.28cqw}
+.track-title{font-size:4.45cqw;letter-spacing:-.1cqw;margin-bottom:.55cqw}
+.track-trans{font-size:2.95cqw;margin-bottom:1cqw}
+.artist{font-size:1.21cqw;letter-spacing:.2cqw}
+.lyrics{margin:3.1cqw 0 2.3cqw;padding-left:1.55cqw}
+.prev-lyric{font-size:1.22cqw;min-height:1.7cqw}
+.lyric-ja,.lyric-cn{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lyric-ja{font-size:2.23cqw;min-height:2.85cqw;margin:1.22cqw 0 .45cqw}
+.lyric-text{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:top;white-space:nowrap}
+.lyric-text.karaoke-active{background:linear-gradient(90deg,#fff3d2 var(--lyric-fill,0%),rgba(255,255,255,.55) var(--lyric-fill,0%));background-clip:text;-webkit-background-clip:text;color:transparent}
+.lyric-timing-hint{display:block;font-size:10px;color:#76699c;margin:-6px 0 12px}
+.lyric-cn{font-size:1.55cqw;min-height:1.9cqw;margin-bottom:1.3cqw}
+.waveform{display:block;width:100%;height:4.65cqw}
+.video-progress{height:max(1px,.3cqw);margin-top:1.05cqw}
+.video-progress span{width:0}
+.video-times{font-size:1.02cqw;margin-top:.72cqw}
+.video-caption{font-size:1.02cqw;letter-spacing:.2cqw}
+.video-caption i{width:.62cqw;height:.62cqw}
+.seek{flex:1}
+.seek::after{display:none}
+.volume span{width:auto;height:auto;background:none}
+.volume input{width:56px;height:5px}
+.volume input::-webkit-slider-thumb{width:12px;height:12px}
+.icon-btn[aria-pressed="true"]{background:linear-gradient(#d8c9f7,#bca6ee);border-color:#a598d1;color:#4b3589}
+.ruler{padding-inline:0}
+.timeline-track{position:relative}
+.audio-wave{display:block;width:100%;padding:0;cursor:pointer;background:linear-gradient(90deg,#d2caf3 var(--position,0%),#e3def5 var(--position,0%))}
+.markers{display:block;position:relative;height:26px;overflow:hidden}
+.markers button{position:absolute;top:0;height:24px;border:1px solid #dbcbe9;padding:4px 5px;border-radius:4px;font-size:10px;color:#735b8b;background:#eee2f1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.markers button[aria-current="true"]{background:#e2d8f9;color:#5e479c;border-color:#aa9ada}
+.playhead{top:-10px;bottom:0;left:0;pointer-events:none}
+footer{padding-bottom:18px}
+dialog{width:min(420px,calc(100% - 32px));padding:24px;border:1px solid #b1a2d6;border-radius:18px;color:var(--ink);background:linear-gradient(#fff,#f2ebfc);box-shadow:0 18px 70px #31244766}
+dialog::backdrop{background:#28224855}
+dialog h2{font-size:19px;margin:0 0 12px}
+dialog p{color:#60577c;line-height:1.65;margin:0 0 16px}
+dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
+.export-actions{display:flex;justify-content:flex-end;gap:9px}
+@media(max-width:900px){
+  .workspace{display:flex;flex-direction:column;gap:14px;margin-top:14px;padding-inline:12px}
+  .main{order:-1}
+  .left{margin:0}
+  .stage-head{margin-inline:-12px;padding-inline:12px;height:48px}
+  .preview-shell{margin-block:12px 8px}
+}
+@media(max-width:520px){
+  header{height:60px;padding:0 12px}
+  .header-title,.status .online,.stage-tools>span:first-child{display:none}
+  .disc{width:30px;height:30px}
+  .wordmark{font-size:22px}.brand{gap:7px}.brand span{font-size:8px}
+  .status{gap:5px}.status .pill{padding:7px 8px}
+  .playbar{display:grid;grid-template-columns:auto auto 1fr auto;gap:7px;padding-inline:0}
+  .transport{gap:4px}.play{width:37px;height:37px;margin:0;font-size:15px}
+  .icon-btn{width:27px;height:27px;font-size:12px}.playbar .time{font-size:10px}
+  .timeline{padding:9px 9px 8px}.timeline-head{font-size:9px}.timeline-head strong{font-size:11px}
+  .ruler{font-size:9px}.ruler span:nth-child(even){display:none}
+  footer{font-size:10px;gap:8px;padding-inline:13px}footer span{text-align:right}
+}
+@media(prefers-reduced-motion:reduce){.switch::after{transition:none}}
+
+.filename small{color:#70658e;font-size:11px}
+.section-title span,.stage-tools,.ruler,.timeline-head{color:#72658e}
+.track-title{font-size:4.75cqw}
+.track-trans{font-size:3.15cqw}
+.lyric-ja{font-size:2.38cqw}
+.mobile-current{display:none}
+@media(max-width:520px){
+  .status .pill{min-height:40px}
+  .icon-btn{width:39px;height:39px}
+  .play{width:44px;height:44px}
+  .mobile-current{display:block;padding-top:8px;font-size:11px;color:#65558a;white-space:normal;line-height:1.5}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="disc" aria-hidden="true"></div><div><div class="wordmark">MELLOW</div><span>MUSIC STUDIO</span></div><div class="header-title">音乐视频工作台</div></div>
+  <div class="status"><span class="online"><i></i>本地预览</span><button class="pill" id="reset" type="button">↺ 重置</button><button class="pill primary" id="export" type="button">导出视频</button></div>
+</header>
+<div class="workspace">
+<aside class="panel left" aria-label="项目设置">
+  <div class="panel-head"><h2>项目设置</h2></div>
+  <div class="section-title">素材库 <span>3 个文件</span></div>
+  <div class="file"><span class="file-icon" aria-hidden="true">♫</span><span class="filename"><span id="audio-name">Summer Echo.wav</span><small id="audio-details">音频 · 正在读取</small></span><button id="choose-audio" type="button" aria-label="替换音频">替换</button><input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" hidden></div>
+  <div class="file"><span class="file-icon art" id="art-thumb" aria-hidden="true"></span><span class="filename"><span id="cover-name">cover.jpg</span><small id="cover-details">图片 · 960 × 960</small></span><button id="choose-cover" type="button" aria-label="替换封面">替换</button><input id="file-cover" type="file" accept="image/*,.avif,.webp,.gif" hidden></div>
+  <div class="file"><span class="file-icon lyric" aria-hidden="true">LRC</span><span class="filename"><span id="lyric-name">Summer Echo.lrc</span><small id="lyric-details">双语歌词 · 8 句</small></span><button id="choose-lyric" type="button" aria-label="替换歌词">替换</button><input id="file-lyric" type="file" accept=".lrc,.txt,text/plain" hidden></div>
+  <p class="notice" id="notice" role="status" hidden></p>
+  <div class="divider"></div>
+  <div class="section-title">歌曲信息</div>
+  <label for="title">歌曲名称</label><input class="text-field" id="title" value="夏の余韻 / Summer Echo" maxlength="120" spellcheck="false">
+  <label for="artist">歌手名称</label><input class="text-field" id="artist" value="NEON RADIO" maxlength="100" spellcheck="false">
+  <div class="divider"></div>
+  <div class="section-title">画面效果</div>
+  <div class="control-row"><label for="blur">背景模糊</label><output id="blur-value" for="blur">32 px</output></div><input class="range effect-range" id="blur" type="range" min="0" max="50" value="32" style="--fill:64%">
+  <div class="control-row"><label for="dark">背景暗化</label><output id="dark-value" for="dark">45%</output></div><input class="range effect-range" id="dark" type="range" min="0" max="100" value="45" style="--fill:45%">
+  <div class="control-row"><label for="show-translation">显示第二行歌词</label><input class="switch" id="show-translation" type="checkbox" role="switch" checked></div>
+  <div class="control-row"><label for="show-karaoke">逐字高亮歌词</label><input class="switch" id="show-karaoke" type="checkbox" role="switch" checked></div>
+  <small class="lyric-timing-hint" id="lyric-timing-hint">按句时间估算逐字进度</small>
+  <div class="control-row"><label for="show-wave">显示音频波形</label><input class="switch" id="show-wave" type="checkbox" role="switch" checked></div>
+  <div class="control-row"><label for="show-progress">显示播放进度</label><input class="switch" id="show-progress" type="checkbox" role="switch" checked></div>
+</aside>
+<main class="panel main">
+  <div class="stage-head"><div class="stage-label"><i aria-hidden="true">▣</i><h2>视频预览</h2></div><div class="stage-tools"><span id="stage-resolution">1920 × 1080</span><select class="ratio" id="aspect-ratio" aria-label="画面比例"><option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option><option value="4:3">4:3 横屏</option><option value="3:4">3:4 竖屏</option></select><button class="select" id="fullscreen" type="button">⛶ 全屏</button></div></div>
+  <div class="preview-shell">
+    <div class="preview" id="preview" aria-label="音乐视频画面">
+      <canvas id="ratio-preview" aria-label="当前比例的音乐视频预览" hidden></canvas>
+      <div class="video-caption"><span><i></i> NOW PLAYING</span><span>STEREO &nbsp; / &nbsp; MUSIC VIDEO</span></div>
+      <div class="video-inner">
+        <div class="album-area">
+          <div class="album"><img id="cover" src="../media/cover.jpg" alt="歌曲封面"></div>
+          <div class="album-tag"><span id="album-artist">NEON RADIO</span><span class="sparkle" aria-hidden="true">✧</span></div>
+        </div>
+        <div class="video-content">
+          <div class="music-label">♫ &nbsp; MELLOW SESSION</div>
+          <h1 class="track-title" id="preview-title">夏の余韻</h1>
+          <div class="track-trans" id="preview-subtitle">Summer Echo</div>
+          <div class="artist" id="preview-artist">NEON RADIO</div>
+          <div class="lyrics"><div class="prev-lyric" id="lyric-prev"></div><div class="lyric-ja" id="lyric-now"><span class="lyric-text" id="lyric-current-text"></span></div><div class="lyric-cn" id="lyric-translation"></div><div class="prev-lyric" id="lyric-next"></div></div>
+          <canvas class="waveform" id="wave" width="900" height="96" aria-hidden="true"></canvas>
+          <div id="preview-progress"><div class="video-progress"><span id="video-progress-fill"></span></div><div class="video-times"><span id="video-time">00:00</span><span id="video-duration">00:32</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="playbar">
+    <div class="transport"><button class="icon-btn" id="previous" type="button" aria-label="上一句歌词" title="上一句歌词">⏮</button><button class="play" id="play" type="button" aria-label="播放" title="播放">▶</button><button class="icon-btn" id="next" type="button" aria-label="下一句歌词" title="下一句歌词">⏭</button></div>
+    <span class="time"><span id="time">00:00</span> <b>/ <span id="duration">00:32</span></b></span>
+    <input class="range seek" id="seek" type="range" min="0" max="32" step="0.01" value="0" aria-label="播放进度">
+    <div class="volume"><span aria-hidden="true">♫</span><input class="range" id="volume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="音量" style="--fill:72%"></div>
+    <button class="icon-btn" id="loop" type="button" aria-label="循环播放" aria-pressed="false" title="循环播放">↻</button>
+  </div>
+  <div class="timeline">
+    <div class="timeline-head"><strong>音频与歌词时间轴</strong><span id="timeline-time">00:00.00　/　00:32.00</span></div>
+    <div class="ruler" id="ruler" aria-hidden="true"></div>
+    <div class="timeline-track">
+      <canvas class="audio-wave" id="timeline-wave" width="1800" height="72" aria-hidden="true"></canvas>
+      <div class="markers" id="markers" aria-label="歌词时间点"></div>
+      <div class="playhead" id="playhead" aria-hidden="true"></div>
+    </div>
+    <div class="mobile-current" id="mobile-current" aria-live="polite"></div>
+  </div>
+</main>
+</div>
+<footer><strong>MELLOW / MUSIC STUDIO</strong><span id="project-caption">预览项目 · 夏の余韻　　1920 × 1080　|　30 FPS</span></footer>
+<audio id="audio" preload="metadata" src="../media/demo.wav"></audio>
+<dialog id="export-dialog" aria-labelledby="export-title">
+  <h2 id="export-title">导出音乐视频</h2>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px">
+    <label for="export-aspect-ratio" style="margin:0">画面比例</label>
+    <select class="text-field" id="export-aspect-ratio" style="width:140px"></select>
+  </div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px">
+    <label for="export-fps" style="margin:0">视频帧率</label>
+    <select class="text-field" id="export-fps" style="width:140px">
+      <option value="24">24 FPS</option>
+      <option value="30" selected>30 FPS</option>
+      <option value="60">60 FPS</option>
+    </select>
+  </div>
+  <p id="export-description"></p>
+  <progress id="export-progress" max="1" value="0" hidden></progress>
+  <div class="export-actions"><button class="pill" id="export-cancel" type="button">取消</button><button class="pill primary" id="export-start" type="button">开始导出</button></div>
+</dialog>
+<script src="demo-data.js" defer></script>
+<script src="vendor/mediabunny.js" defer></script>
+<script src="video-renderer.js" defer></script>
+<script src="studio.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+/media/*
+!/media/demo.wav
+!/media/demo.lrc
+!/media/cover.jpg
+/one/*.mp4
+/one/*.png
+/two/
+/brief.json
+/candidates.json
+/candidates.png
+/catalog.json
