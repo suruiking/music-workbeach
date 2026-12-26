@@ -30,6 +30,7 @@
     pendingTime: 12, exportJob: null
   };
   let frameHandle = 0;
+  let files = {}, cut = null, tools;
 
   function notify(message, error = false) {
     const notice = el('notice');
@@ -61,8 +62,22 @@
     preview.style.aspectRatio = size.width + ' / ' + size.height;
     preview.style.setProperty('--preview-ratio',size.width / size.height);
     preview.parentElement.dataset.ratio = ratio;
-    preview.dataset.layout = ratio === '16:9' ? 'landscape' : 'canvas';
-    canvas.hidden = ratio === '16:9';
+    const mode = el('background-mode').value;
+    const template = el('template').value;
+    const vinyl = template === 'vinyl';
+    const mist = vinyl && el('vinyl-style').value === 'mist';
+    el('poster-settings').hidden = template !== 'poster';
+    el('loop-settings').hidden = template !== 'loop';
+    el('clear-visual-row').hidden = !(template === 'poster' && poster || template === 'loop' && (wallpaper || files.slide0));
+    el('dim-settings').hidden = mist;
+    if (template !== 'loop') wallpaper?.video.pause();
+    el('vinyl-row').hidden = !vinyl;
+    el('background-settings').hidden = mist || template === 'loop';
+    el('color-row').hidden = mode !== 'solid';
+    el('image-row').hidden = mode !== 'image';
+    el('blur-row').hidden = mode === 'solid';
+    canvas.hidden = !cut && ratio === '16:9' && el('template').value === 'classic' && mode === 'auto';
+    preview.dataset.layout = canvas.hidden ? 'landscape' : 'canvas';
     if (!canvas.hidden) {
       canvas.width = size.width;
       canvas.height = size.height;
@@ -128,7 +143,7 @@
     const index = lyricIndex(time);
     return {
       index, previous: state.lyrics[index - 1]?.original || '',
-      current: state.lyrics[index]?.original || (state.lyrics.length ? '♪' : '暂无歌词'),
+      current: state.lyrics[index]?.original || (state.lyrics.length ? '♪' : ''),
       translation: state.lyrics[index]?.translation || '', next: state.lyrics[index + 1]?.original || '',
       highlight: el('show-karaoke').checked ? karaokeProgress(index,time) : null
     };
@@ -199,7 +214,19 @@
   function drawRatioPreview(time) {
     const canvas = el('ratio-preview');
     if (canvas.hidden) return;
-    renderer.drawFrame(canvas.getContext('2d',{alpha:false}),exportProject(time),time,state.duration,waveformAt(time));
+    const project = exportProject(time);
+    if (project.template === 'loop' && wallpaper) {
+      const video = wallpaper.video;
+      const target = Math.max(0,time - (cut?.start || 0)) % video.duration;
+      if (!video.seeking && Math.abs(video.currentTime - target) > (audio.paused ? .002 : .10)) {
+        video.currentTime = target;
+      }
+      if (audio.paused) video.pause();
+      else if (video.paused) video.play().catch(() => {});
+      if (video.readyState < 2) return;
+      project.videoFrame = video;
+    }
+    renderer.drawFrame(canvas.getContext('2d',{alpha:false}),project,cut ? Math.max(0,time-cut.start) : time,cut ? cut.end-cut.start : state.duration,waveformAt(time));
   }
   function drawTimeline() {
     const ctx = timelineCanvas.getContext('2d');
@@ -265,6 +292,11 @@
     else drawRatioPreview(time);
   }
   function tick() {
+    if (cut && audio.loop && safeTime() < cut.start-.05) seek(cut.start);
+    if (cut && safeTime() >= cut.end) {
+      if (!audio.loop) audio.pause();
+      seek(cut.start);
+    }
     sync();
     frameHandle = audio.paused ? 0 : requestAnimationFrame(tick);
   }
@@ -285,7 +317,7 @@
   }
   async function togglePlay() {
     if (!audio.paused) { audio.pause(); return; }
-    if (audio.ended || safeTime() >= state.duration - .03) seek(0);
+    if (audio.ended || safeTime() >= (cut?.end ?? state.duration) - .03 || safeTime() < (cut?.start ?? 0)) seek(cut?.start || 0);
     try { await audio.play(); } catch { notify('无法播放音频，请重新选择本地音频文件。', true); }
   }
   function applyDuration(duration) {
@@ -317,52 +349,13 @@
     })();
     return state.bufferPromise;
   }
-  function parseLrc(text) {
-    const metadata = {};
-    const entries = new Map();
-    const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
-    let offset = 0;
-    const offsetMatch = text.match(/\[offset:\s*([+-]?\d+)\]/i);
-    if (offsetMatch) offset = Number(offsetMatch[1]) / 1000;
-    for (const line of lines) {
-      const meta = line.match(/^\[(ti|ar):\s*(.*?)\]\s*$/i);
-      if (meta) { metadata[meta[1].toLowerCase()] = meta[2].trim(); continue; }
-      const stamps = [...line.matchAll(/\[(\d{1,4}):([0-5]?\d)(?:[.:](\d{1,3}))?\]/g)];
-      if (!stamps.length) continue;
-      const raw = line.replace(/\[\d{1,4}:[0-5]?\d(?:[.:]\d{1,3})?\]/g, '');
-      const wordPattern = /<(\d{1,4}):([0-5]?\d)(?:[.:](\d{1,3}))?>/g;
-      const textContent = raw.replace(wordPattern,'').trim();
-      if (!textContent) continue;
-      const stampSeconds = stamp => Number(stamp[1]) * 60 + Number(stamp[2]) + Number('0.' + (stamp[3] || '0'));
-      const baseTime = stampSeconds(stamps[0]);
-      const wordCues = [...raw.matchAll(wordPattern)].map(mark => ({
-        time:stampSeconds(mark),
-        index:Math.min(Array.from(textContent).length,Array.from(raw.slice(0,mark.index).replace(wordPattern,'').trimStart()).length)
-      }));
-      for (const stamp of stamps) {
-        const rawTime = stampSeconds(stamp);
-        const time = Math.max(0,rawTime + offset);
-        const key = Math.round(time * 1000);
-        const existing = entries.get(key) || [];
-        const cues = wordCues.map(cue => ({time:Math.max(0,cue.time + rawTime - baseTime + offset),index:cue.index}));
-        const duplicate = existing.find(entry => entry.text === textContent);
-        if (!duplicate) existing.push({text:textContent,cues});
-        else if (!duplicate.cues.length && cues.length) duplicate.cues = cues;
-        entries.set(key, existing);
-      }
-    }
-    const lyrics = [...entries].sort((a, b) => a[0] - b[0]).map(([key, pair]) => ({
-      time: key / 1000, original: pair[0].text, translation: pair.slice(1).map(entry=>entry.text).join(' / '), cues:pair[0].cues
-    }));
-    if (!lyrics.length) throw new Error('歌词中没有有效时间戳。请使用 [mm:ss.xx] 格式的 LRC。');
-    return {lyrics, metadata};
-  }
+  const {parseLrc}=SmartLyrics;
   function filePicker(button, input, action) {
     el(button).addEventListener('click', () => el(input).click());
     el(input).addEventListener('change', async event => {
       const file = event.target.files?.[0];
       event.target.value = '';
-      if (file) await action(file);
+      if (file) { await action(file); tools?.dirty(); }
     });
   }
   function probeAudio(url) {
@@ -395,6 +388,7 @@
       const version = ++state.audioVersion;
       audio.pause();
       if (state.audioObjectUrl) URL.revokeObjectURL(state.audioObjectUrl);
+      files.audio = file;
       state.audioObjectUrl = url; state.audioUrl = url;
       state.pendingTime = 0;
       audio.src = url;
@@ -419,15 +413,118 @@
       await image.decode();
       if (version !== state.coverVersion) { URL.revokeObjectURL(url); return; }
       if (state.coverObjectUrl) URL.revokeObjectURL(state.coverObjectUrl);
+      files.cover = file;
       state.coverObjectUrl = url; state.coverUrl = url;
       setCover(url);
       el('cover-name').textContent = file.name;
       el('cover-details').textContent = '图片 · ' + image.naturalWidth + ' × ' + image.naturalHeight;
       state.changed = true;
-      notify('封面和背景已更新。');
+      notify('封面已更新。');
     } catch {
       URL.revokeObjectURL(url);
       if (version === state.coverVersion) notify('无法打开这张图片，请选择 JPG、PNG 或 WebP 格式。', true);
+    }
+  }
+  let backgroundImage = null;
+  let poster = null;
+  let wallpaper = null;
+  const versions = {background:0, poster:0, loop:0};
+  async function importImage(file, kind) {
+    const version = ++versions[kind];
+    const image = new Image();
+    image.src = URL.createObjectURL(file);
+    try {
+      await image.decode();
+      if (version !== versions[kind]) return;
+      files[kind] = file;
+      if (kind === 'poster') poster = image;
+      else backgroundImage = image;
+      el(kind + '-name').textContent = file.name;
+      state.changed = true;
+      updateAspect();
+      notify(kind === 'poster' ? '海报已更新。' : '背景图片已更新。');
+    } catch {
+      if (version === versions[kind]) notify('无法打开图片，请选择 JPG、PNG 或 WebP 文件。', true);
+    } finally {
+      URL.revokeObjectURL(image.src);
+    }
+  }
+  function releaseVideo(video) {
+    if (!video) return;
+    video.onseeked = null;
+    video.pause();
+    URL.revokeObjectURL(video.src);
+    video.removeAttribute('src');
+    video.load();
+  }
+  function clearVisual(kind) {
+    versions[kind]++;
+    delete files[kind];
+    if (kind === 'loop') tools?.clearSlides();
+    if (kind === 'loop') {
+      releaseVideo(wallpaper?.video);
+      wallpaper = null;
+      el('loop-name').textContent = '封面缓慢推拉';
+    } else {
+      poster = null;
+      el('poster-name').textContent = '使用歌曲封面';
+    }
+  }
+  async function importWallpaper(file) {
+    const version = ++versions.loop;
+    const video = document.createElement('video');
+    video.loop = video.muted = video.playsInline = true;
+    video.preload = 'auto';
+    try {
+      await new Promise((resolve, reject) => {
+        video.onloadeddata = resolve;
+        video.onerror = reject;
+        video.src = URL.createObjectURL(file);
+      });
+      if (version !== versions.loop) return;
+      if (!Number.isFinite(video.duration) || !video.duration || !video.videoWidth) throw new Error();
+      releaseVideo(wallpaper?.video);
+      files.loop = file;
+      tools?.clearSlides();
+      wallpaper = {video, file};
+      video.onseeked = () => { if (audio.paused && el('template').value === 'loop') sync(); };
+      el('loop-name').textContent = file.name;
+      state.changed = true;
+      updateAspect();
+      notify('视频背景已静音，将随歌曲循环播放。');
+    } catch {
+      if (version === versions.loop) notify('视频无法播放，请选择有效的 MP4 或 WebM 视频。', true);
+    } finally {
+      if (wallpaper?.video !== video) releaseVideo(video);
+    }
+  }
+
+  // Decode in timestamp order, starting a fresh pass at each loop boundary.
+  async function* wallpaperFrames({file, video}, count, fps) {
+    const {Input, BlobSource, ALL_FORMATS, CanvasSink} = window.Mediabunny;
+    const input = new Input({source:new BlobSource(file), formats:ALL_FORMATS});
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !await track.canDecode()) throw new Error('无法解码背景视频，请换用 H.264 MP4。');
+      const sink = new CanvasSink(track, {poolSize:2});
+      const duration = video.duration;
+      const first = await track.getFirstTimestamp();
+      let frame = 0;
+      while (frame < count) {
+        const start = Math.floor((frame / fps + 1e-8) / duration) * duration;
+        const end = Math.min(count, Math.ceil((start + duration - 1e-8) * fps));
+        const times = [];
+        do {
+          times.push(Math.max(first, frame / fps - start));
+          frame++;
+        } while (frame < end);
+        for await (const sample of sink.canvasesAtTimestamps(times)) {
+          if (!sample) throw new Error('背景视频缺少画面，请更换视频后重试。');
+          yield sample.canvas;
+        }
+      }
+    } finally {
+      input.dispose();
     }
   }
   function setCover(url) {
@@ -442,6 +539,7 @@
       if (text.includes('\uFFFD')) text = new TextDecoder('gb18030').decode(bytes);
       const result = parseLrc(text);
       if (version !== state.lyricVersion) return;
+      delete files.lrc;
       state.lyrics = result.lyrics;
       updateLyricTimingHint();
       if (result.metadata.ti) el('title').value = result.metadata.ti;
@@ -459,6 +557,7 @@
   }
   function reset({confirmReset = true} = {}) {
     if (confirmReset && state.changed && !confirm('重新加载演示项目？当前编辑内容将被替换。')) return;
+    files = {}; cut = null;
     state.audioVersion++; state.audioImportVersion++; state.coverVersion++; state.lyricVersion++;
     audio.pause();
     if (state.audioObjectUrl) URL.revokeObjectURL(state.audioObjectUrl);
@@ -467,12 +566,24 @@
     state.audioUrl = demo.audio; state.coverUrl = demo.cover;
     state.lyrics = [...demo.lyrics]; state.duration = 32; state.pendingTime = 12;
     audio.src = demo.audio;
+    el('speed').value='3'; el('transition').value='fade';
     audio.loop = false; audio.volume = .72;
     el('loop').setAttribute('aria-pressed','false');
     el('volume').value = .72; rangePaint(el('volume'));
     el('title').value = demo.title; el('artist').value = demo.artist;
     el('export-fps').value = '30';
     el('aspect-ratio').value = '16:9';
+    el('template').value = 'classic';
+    el('vinyl-style').value = 'plain';
+    versions.background++;
+    clearVisual('poster');
+    clearVisual('loop');
+    el('series').value = '日推歌单';
+    el('credits').value = '';
+    backgroundImage = null;
+    el('background-mode').value = 'auto';
+    el('background-color').value = '#a487b1';
+    el('background-name').textContent = '暂用封面';
     el('blur').value = 32; el('dark').value = 45;
     for (const id of ['show-translation','show-karaoke','show-wave','show-progress']) el(id).checked = true;
     el('audio-name').textContent = 'Summer Echo.wav';
@@ -533,7 +644,10 @@
     return window.Mediabunny && window.VideoEncoder && window.AudioEncoder ? {extension:'mp4'} : null;
   }
   function exportProject(time) {
-    return {...titleParts(), cover, blur:Number(el('blur').value), dark:Number(el('dark').value),
+    return {...titleParts(), slide:tools?.slideAt(time), template:el('template').value, cover, blur:Number(el('blur').value), dark:Number(el('dark').value),
+      vinylStyle:el('vinyl-style').value,
+      poster, credits:el('credits').value.trim(), series:el('series').value.trim(),
+      backgroundMode:el('background-mode').value, backgroundColor:el('background-color').value, backgroundImage,
       showTranslation:el('show-translation').checked, showWave:el('show-wave').checked,
       showProgress:el('show-progress').checked, ...lyricsAt(time)};
   }
@@ -548,7 +662,7 @@
   function updateExportDescription(format) {
     const ratio = el('aspect-ratio').value;
     const size = renderer.getSize(ratio);
-    el('export-description').textContent = '将当前画面与整首音频合成为 ' + size.width + ' × ' + size.height + '（' + ratio + '）、' + el('export-fps').value + ' FPS 的 ' + format.extension.toUpperCase() + '。按固定时间轴逐帧编码，耗时取决于设备性能。';
+    el('export-description').textContent = '将当前画面与' + (cut ? el('segment').textContent : '整首音频') + '合成为 ' + size.width + ' × ' + size.height + '（' + ratio + '）、' + el('export-fps').value + ' FPS 的 ' + format.extension.toUpperCase() + '。按固定时间轴逐帧编码，耗时取决于设备性能。';
   }
   function showExport() {
     if (state.exportJob) { notify('上一项导出正在结束，请稍后再试。'); return; }
@@ -565,9 +679,13 @@
     el('export-cancel').textContent = '取消';
     el('export-dialog').showModal();
   }
-  async function startExport() {
+  async function startExport(task) {
+    const queued = typeof task === 'function';
     const format = chooseFormat();
-    if (!format || state.exportJob) return;
+    if (!format || state.exportJob) {
+      if (queued) throw Error('当前浏览器无法编码 MP4');
+      return;
+    }
     const fps = Number(el('export-fps').value);
     el('export-start').disabled = true;
     el('export-aspect-ratio').disabled = true;
@@ -578,7 +696,15 @@
     const job = {cancelled:false, output:null};
     state.exportJob = job;
     try {
-      const buffer = state.buffer || await state.bufferPromise;
+      let buffer = state.buffer || await state.bufferPromise;
+      const offset = cut?.start || 0;
+      if (cut && buffer) {
+        const start = Math.round(offset * buffer.sampleRate);
+        const length = Math.min(buffer.length,Math.round(cut.end * buffer.sampleRate)) - start;
+        const part = new AudioBuffer({length,sampleRate:buffer.sampleRate,numberOfChannels:buffer.numberOfChannels});
+        for(let ch=0;ch<buffer.numberOfChannels;ch++) part.copyToChannel(buffer.getChannelData(ch).subarray(start,start+length),ch);
+        buffer = part;
+      }
       if (job.cancelled) return;
       if (!buffer) throw new Error('音频分析失败，无法导出。请重新导入音频。');
       if (!cover.complete || !cover.naturalWidth) await cover.decode();
@@ -593,6 +719,9 @@
       const drawing = canvas.getContext('2d', {alpha:false});
       const duration = buffer.duration;
       const frameCount = Math.ceil(duration * fps);
+      if (el('template').value === 'loop' && wallpaper) {
+        job.frames = wallpaperFrames(wallpaper, frameCount, fps);
+      }
       const target = new BufferTarget();
       const output = new Output({
         format: new Mp4OutputFormat({fastStart:'in-memory'}),
@@ -623,11 +752,19 @@
       for (let frame = 0; frame < frameCount; frame++) {
         if (job.cancelled) return;
         const time = frame / fps;
-        renderer.drawFrame(drawing, exportProject(time), time, duration, waveformAt(time));
+        const project = exportProject(time + offset);
+        if (job.frames) {
+          const result = await job.frames.next();
+          if (job.cancelled) return;
+          if (result.done) throw new Error('背景视频解码提前结束。');
+          project.videoFrame = result.value;
+        }
+        renderer.drawFrame(drawing, project, time, duration, waveformAt(time + offset));
         await videoSource.add(time, 1 / fps, {keyFrame: frame % (fps * 2) === 0});
         if (frame % 8 === 0 || frame === frameCount - 1) {
           el('export-progress').value = (frame + 1) / frameCount;
           el('export-description').textContent = '逐帧编码 ' + (frame + 1) + ' / ' + frameCount + ' 帧 · ' + renderer.timeLabel(time) + ' / ' + renderer.timeLabel(duration);
+          if (queued) task(el('export-description').textContent);
           if (globalThis.scheduler?.yield) await scheduler.yield();
           else await new Promise(resolve => setTimeout(resolve, 0));
         }
@@ -641,6 +778,7 @@
       if (!target.buffer?.byteLength) throw new Error('导出没有产生有效的视频文件。');
 
       const blob = new Blob([target.buffer], {type:'video/mp4'});
+      if (queued) return blob;
       downloadVideo(blob, 'mp4');
       el('export-progress').value = 1;
       el('export-description').textContent = 'MP4 已生成 · ' + fps + ' FPS · ' + encodedFrames + ' 帧（' + (blob.size / 1048576).toFixed(1) + ' MB）';
@@ -648,11 +786,13 @@
       el('export-cancel').textContent = '关闭';
       notify('音乐视频已导出。');
     } catch (error) {
+      if (queued && !job.cancelled) throw error;
       if (!job.cancelled && el('export-dialog').open) {
         el('export-description').textContent = error.message || '视频编码失败，请重新导出。';
         el('export-cancel').textContent = '关闭';
       }
     } finally {
+      await job.frames?.return().catch(()=>{});
       if (job.output && !['finalized','canceled'].includes(job.output.state)) {
         await job.output.cancel().catch(() => {});
       }
@@ -675,10 +815,45 @@
     el('export-dialog').close();
   }
 
-  filePicker('choose-audio', 'file-audio', importAudio);
+  filePicker('choose-audio', 'file-audio', async file => {
+    await importAudio(file);
+    if (files.audio !== file) return;
+    cut = null;
+    tools.segment();
+    tools.retime();
+    const tags = await Library.metadata(file).catch(()=>null);
+    if (files.audio !== file) return;
+    if (tags) {
+      el('title').value = tags.title;
+      el('artist').value = tags.artist;
+      tools.album = tags.album;
+      if (tags.cover || !files.cover || files.cover.name === "自动封面.jpg") await importCover(tags.cover || await Library.sleeve(tags.title,tags.artist));
+    }
+    if(!state.lyrics.length||el('lyric-name').textContent==='Summer Echo.lrc'||confirm('替换歌曲时，是否清除当前歌词并自动匹配新歌？取消可保留当前歌词。')){
+      delete files.lrc;
+      tools.setLyrics([]);
+      if(tags) tools.assist(true);
+    }
+    updateInfo();
+  });
   filePicker('choose-cover', 'file-cover', importCover);
-  filePicker('choose-lyric', 'file-lyric', importLyrics);
-  for (const id of ['title','artist']) el(id).addEventListener('input', () => {state.changed = true; updateInfo();});
+  for (const kind of ['background','poster']) {
+    filePicker('choose-' + kind, 'file-' + kind, file => importImage(file, kind));
+  }
+  filePicker('choose-loop', 'file-loop', importWallpaper);
+  el('clear-visual').addEventListener('click', () => {
+    clearVisual(el('template').value);
+    state.changed = true;
+    updateAspect();
+  });
+  el('background-mode').addEventListener('change', () => {state.changed = true; updateAspect();});
+  el('background-color').addEventListener('input', () => {state.changed = true; sync();});
+  filePicker('choose-lyric', 'file-lyric', async file=>{
+    const old=state.lyrics;
+    await importLyrics(file);
+    if(state.lyrics!==old)tools.assist(true);
+  });
+  for (const id of ['title','artist','credits','series']) el(id).addEventListener('input', () => {state.changed = true; updateInfo();});
   for (const id of ['blur','dark','show-translation','show-karaoke','show-wave','show-progress']) el(id).addEventListener('input', () => {state.changed = true; updateEffects(); sync();});
   el('play').addEventListener('click', togglePlay);
   el('seek').addEventListener('input', event => seek(Number(event.target.value)));
@@ -702,9 +877,12 @@
       else await preview.requestFullscreen();
     } catch { notify('当前浏览器未允许全屏预览。',true); }
   });
-  el('reset').addEventListener('click', () => reset());
+  el('reset').addEventListener('click', () => tools.leave('./?demo=1'));
   el('export-aspect-ratio').replaceChildren(...Array.from(el('aspect-ratio').options, option => option.cloneNode(true)));
   el('aspect-ratio').addEventListener('change', () => {state.changed = true; updateAspect();});
+  for (const id of ['template', 'vinyl-style']) {
+    el(id).addEventListener('change', () => {state.changed = true; updateAspect();});
+  }
   el('export').addEventListener('click', showExport);
   el('export-aspect-ratio').addEventListener('change', () => {
     el('aspect-ratio').value = el('export-aspect-ratio').value;
@@ -735,6 +913,15 @@
   for (const event of ['play','pause','ended']) audio.addEventListener(event, updatePlaybackButton);
   for (const event of ['timeupdate','seeked']) audio.addEventListener(event, sync);
   reset({confirmReset:false});
-  loadLinkedProject();
+  const params = new URLSearchParams(location.search);
+  if (['vinyl','poster','loop'].includes(params.get('template'))) {
+    el('template').value = params.get('template');
+    if (params.get('style') === 'mist') el('vinyl-style').value = 'mist';
+    updateAspect();
+  }
+  tools = window.createEditor({el,state,params,reset,loadLinkedProject,importAudio,importCover,importLyrics,importImage,importWallpaper,clearVisual,
+    seek,safeTime,togglePlay,updateAspect,updateEffects,rebuildTimeline,clockLabel,parseLrc,notify,titleParts,exportProject,waveformAt,startExport,cancelExport,
+    get files(){return files}, get cut(){return cut}, set cut(value){cut=value}, get video(){return wallpaper?.video}});
+  tools.init();
 })();
 

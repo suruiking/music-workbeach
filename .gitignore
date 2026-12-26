@@ -9,3 +9,5 @@
 /candidates.json
 /candidates.png
 /catalog.json
+
+!/media/catalog.json

@@ -216,28 +216,92 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
   .mobile-current{display:block;padding-top:8px;font-size:11px;color:#65558a;white-space:normal;line-height:1.5}
 }
 </style>
-</head>
+<link rel="stylesheet" href="editor.css"></head>
 <body>
 <header>
   <div class="brand"><div class="disc" aria-hidden="true"></div><div><div class="wordmark">MELLOW</div><span>MUSIC STUDIO</span></div><div class="header-title">音乐视频工作台</div></div>
-  <div class="status"><span class="online"><i></i>本地预览</span><button class="pill" id="reset" type="button">↺ 重置</button><button class="pill primary" id="export" type="button">导出视频</button></div>
+  <div class="status"><span class="online" id="saved" role="status">本地预览</span><button class="pill" id="home">项目库</button><button class="pill" id="reset" type="button">示例</button><button class="pill primary" id="export" type="button">导出视频</button></div>
 </header>
 <div class="workspace">
 <aside class="panel left" aria-label="项目设置">
   <div class="panel-head"><h2>项目设置</h2></div>
-  <div class="section-title">素材库 <span>3 个文件</span></div>
+  <div class="section-title">素材库 <button class="pill" id="match">匹配歌词和封面</button></div>
   <div class="file"><span class="file-icon" aria-hidden="true">♫</span><span class="filename"><span id="audio-name">Summer Echo.wav</span><small id="audio-details">音频 · 正在读取</small></span><button id="choose-audio" type="button" aria-label="替换音频">替换</button><input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" hidden></div>
   <div class="file"><span class="file-icon art" id="art-thumb" aria-hidden="true"></span><span class="filename"><span id="cover-name">cover.jpg</span><small id="cover-details">图片 · 960 × 960</small></span><button id="choose-cover" type="button" aria-label="替换封面">替换</button><input id="file-cover" type="file" accept="image/*,.avif,.webp,.gif" hidden></div>
   <div class="file"><span class="file-icon lyric" aria-hidden="true">LRC</span><span class="filename"><span id="lyric-name">Summer Echo.lrc</span><small id="lyric-details">双语歌词 · 8 句</small></span><button id="choose-lyric" type="button" aria-label="替换歌词">替换</button><input id="file-lyric" type="file" accept=".lrc,.txt,text/plain" hidden></div>
-  <p class="notice" id="notice" role="status" hidden></p>
+  <div class="control-row"><small id="smart-status" role="status">检查歌词中…</small><button class="pill" id="smart">智能歌词</button></div>
+  <p class="notice" id="notice"  role="status" hidden></p>
   <div class="divider"></div>
   <div class="section-title">歌曲信息</div>
   <label for="title">歌曲名称</label><input class="text-field" id="title" value="夏の余韻 / Summer Echo" maxlength="120" spellcheck="false">
   <label for="artist">歌手名称</label><input class="text-field" id="artist" value="NEON RADIO" maxlength="100" spellcheck="false">
   <div class="divider"></div>
   <div class="section-title">画面效果</div>
-  <div class="control-row"><label for="blur">背景模糊</label><output id="blur-value" for="blur">32 px</output></div><input class="range effect-range" id="blur" type="range" min="0" max="50" value="32" style="--fill:64%">
+  <div class="control-row"><label for="template">视频模板</label>
+    <select class="ratio" id="template">
+      <option value="classic">01 经典封面</option>
+      <option value="vinyl">02 黑胶唱片</option>
+      <option value="poster">03 电影海报</option>
+      <option value="loop">04 动态壁纸</option>
+    </select>
+  </div>
+  <div id="poster-settings" hidden>
+    <div class="control-row">
+      <span class="filename" id="poster-name">使用歌曲封面</span>
+      <button class="pill" id="choose-poster" type="button">选择海报</button>
+      <input type="file" id="file-poster" accept="image/jpeg,image/png,image/webp" hidden>
+    </div>
+    <label for="credits">作词 / 作曲</label>
+    <input class="text-field" id="credits" placeholder="选填" maxlength="100">
+  </div>
+  <div id="loop-settings" hidden>
+    <div class="control-row">
+      <span class="filename" id="loop-name">封面缓慢推拉</span>
+      <button class="pill" id="choose-loop" type="button">选择视频</button>
+      <input type="file" id="file-loop" accept="video/mp4,video/webm" hidden>
+    </div>
+    <div class="control-row"><span id="slide-count" class="filename">按鼓点切图</span><button class="pill" id="choose-slides">多图卡点</button><input id="slides" type="file" accept="image/*" multiple hidden></div>
+<div id="slide-options" hidden>
+<div class="control-row"><label for="speed">换图频率</label><select class="ratio" id="speed"><option value="1.5">紧凑</option><option value="3" selected>自然</option><option value="6">舒缓</option></select></div>
+<div class="control-row"><label for="transition">转场</label><select class="ratio" id="transition"><option value="fade">交叉淡化</option><option value="cut">直接切换</option></select></div>
+</div><label for="series">栏目名称</label>
+    <input class="text-field" id="series" value="日推歌单" maxlength="40">
+  </div>
+  <div class="control-row" id="clear-visual-row" hidden>
+    <button class="pill" id="clear-visual" type="button">恢复使用封面</button>
+  </div>
+  <div class="control-row" id="vinyl-row" hidden>
+    <label for="vinyl-style">黑胶样式</label>
+    <select class="ratio" id="vinyl-style">
+      <option value="plain">纯色黑胶</option>
+      <option value="mist">柔雾黑胶</option>
+    </select>
+  </div>
+  <div id="background-settings">
+  <div class="control-row"><label for="background-mode">画面背景</label>
+    <select class="ratio" id="background-mode">
+      <option value="auto">跟随模板</option>
+      <option value="cover">封面铺满</option>
+      <option value="solid">自选纯色</option>
+      <option value="image">自定义图片</option>
+    </select>
+  </div>
+  <div class="control-row" id="color-row" hidden>
+    <label for="background-color">背景颜色</label>
+    <input type="color" id="background-color" value="#a487b1">
+  </div>
+  <div class="control-row" id="image-row" hidden>
+    <span class="filename" id="background-name">暂用封面</span>
+    <button class="pill" id="choose-background" type="button">选择图片</button>
+    <input type="file" id="file-background" accept="image/jpeg,image/png,image/webp" hidden>
+  </div>
+  <div id="blur-row">
+    <div class="control-row"><label for="blur">背景模糊</label><output id="blur-value" for="blur">32 px</output></div><input class="range effect-range" id="blur" type="range" min="0" max="50" value="32" style="--fill:64%">
+  </div>
+  </div>
+  <div id="dim-settings">
   <div class="control-row"><label for="dark">背景暗化</label><output id="dark-value" for="dark">45%</output></div><input class="range effect-range" id="dark" type="range" min="0" max="100" value="45" style="--fill:45%">
+  </div>
   <div class="control-row"><label for="show-translation">显示第二行歌词</label><input class="switch" id="show-translation" type="checkbox" role="switch" checked></div>
   <div class="control-row"><label for="show-karaoke">逐字高亮歌词</label><input class="switch" id="show-karaoke" type="checkbox" role="switch" checked></div>
   <small class="lyric-timing-hint" id="lyric-timing-hint">按句时间估算逐字进度</small>
@@ -274,7 +338,12 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
     <div class="volume"><span aria-hidden="true">♫</span><input class="range" id="volume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="音量" style="--fill:72%"></div>
     <button class="icon-btn" id="loop" type="button" aria-label="循环播放" aria-pressed="false" title="循环播放">↻</button>
   </div>
-  <div class="timeline">
+  <div class="worktools">
+<button class="pill" id="save">保存工程</button><button class="pill" id="edit">歌词校准</button>
+<button class="pill" id="clip">智能选段</button><button class="pill" id="publish">发布素材</button>
+<button class="pill" id="queueAdd">加入队列</button>
+<small id="segment">整曲</small></div>
+<div class="timeline">
     <div class="timeline-head"><strong>音频与歌词时间轴</strong><span id="timeline-time">00:00.00　/　00:32.00</span></div>
     <div class="ruler" id="ruler" aria-hidden="true"></div>
     <div class="timeline-track">
@@ -309,6 +378,45 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 <script src="demo-data.js" defer></script>
 <script src="vendor/mediabunny.js" defer></script>
 <script src="video-renderer.js" defer></script>
+<dialog id="cut">
+<h2>智能选段</h2><p>分析响度和节奏变化，优先从附近歌词的起点切入。单位为秒。</p>
+<div class="worktools"><button class="pill" data-length="15">高能 15 秒</button><button class="pill" data-length="30">高能 30 秒</button><button class="pill" data-length="60">高能 60 秒</button><button class="pill" id="whole">整曲</button></div>
+<div class="worktools"><label>起点 <input id="from" type="number" step=".01" min="0"></label><button class="pill" id="in">用播放位置</button></div>
+<div class="worktools"><label>终点 <input id="to" type="number" step=".01" min="0"></label><button class="pill" id="out">用播放位置</button></div>
+<p id="cutHint"></p><div class="export-actions"><button class="pill" data-close>取消</button><button class="pill primary" id="applyCut">应用片段</button></div></dialog>
+<dialog id="words">
+<h2>歌词校准</h2><p>时间单位为秒。点击 ▶ 定位，播放中点「打点」录入当前时间。逐字栏用 &lt;分:秒.毫秒&gt; 放在对应字前。</p>
+<div class="worktools"><button class="pill" id="listen">播放 / 暂停</button><span id="clock"></span><button class="pill" id="early">整体 −0.1s</button><button class="pill" id="late">整体 +0.1s</button><button class="pill" id="addLine">＋ 新句</button><button class="pill" id="lrcOut">下载 LRC</button></div>
+<div id="lines"></div><p id="wordHint"></p>
+<div class="export-actions"><button class="pill" data-close>取消</button><button class="pill primary" id="applyWords">应用歌词</button></div></dialog>
+<dialog id="smart-dialog">
+<h2>智能歌词</h2>
+<p id="smart-detail"></p>
+<div class="worktools"><button class="pill" id="rematch">重新匹配</button><button class="pill" id="go-catalog">授权目录</button></div>
+<p id="service"></p>
+<label><input type="checkbox" id="auto-cn"> 本标签页后续导入外语歌词时自动翻译</label>
+<p>翻译会把缺少译文的歌词文本发给 DeepSeek，可能产生费用。音频、封面和时间轴留在本机。已有译文将保留。</p>
+<p role="status" id="ai-progress"></p>
+<div class="export-actions"><button class="pill" data-close>关闭</button><button class="pill primary" id="translate">翻译为中文</button></div></dialog>
+<dialog id="catalog">
+<h2>匹配歌词和封面</h2>
+<p>读取自己的授权素材目录，按歌名和歌手筛选。只请求目录地址及所选封面，歌曲保留在本机。</p>
+<label for="source">目录网址 · JSON</label><input type="url" id="source" class="text-field" placeholder="https://…/catalog.json">
+<div class="worktools"><button class="pill" id="lookup">读取目录</button><button class="pill" id="sample">填入示例地址</button></div>
+<label><input type="checkbox" id="auto-source"> 导入时自动查询此目录，仅匹配唯一的同名同歌手版本</label>
+<input type="search" id="query"  class="text-field" aria-label="查找歌名或歌手">
+<p id="catalogHint"></p><div id="matches"></div><div class="export-actions"><button class="pill" data-close>关闭</button></div>
+</dialog>
+<dialog id="share"><h2>发布素材</h2>
+<div class="worktools"><select id="platform" class="ratio"><option>哔哩哔哩</option><option>抖音</option><option>视频号</option></select><button class="pill" id="copy">复制文案</button></div>
+<textarea id="caption" rows="6"></textarea><canvas id="still"></canvas>
+<p>按当前播放位置和画幅生成封面。发布前请确认音乐和画面授权。</p>
+<div class="export-actions"><button class="pill" data-close>关闭</button><button class="pill primary" id="png">下载封面</button></div></dialog>
+<script src="library.js" defer></script>
+<script src="montage.js" defer></script>
+<script src="lyrics.js" defer></script>
+<script src="assistant.js" defer></script>
+<script src="editor.js" defer></script>
 <script src="studio.js" defer></script>
 </body>
 </html>

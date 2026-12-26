@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MELLOW · 音乐视频工作台</title><link rel="stylesheet" href="home.css"><link rel="icon" href="data:,"></head>
+<body>
+<header><nav><a class="logo" href="./"><i></i>MELLOW</a><a href="#studio">创作台</a><a href="#library">音乐项目库</a><a href="#queue">导出队列 <b id="count"></b></a><small id="storage">本机存储</small></nav></header>
+<main>
+<section id="studio">
+<div id="drop">
+<div class="disc"><i>mellow</i></div>
+<h1>把音乐，剪成画面。</h1>
+<p>拖入歌曲、同名歌词和封面，可一次制作多首。</p>
+<div class="bar"><button class="primary" id="add">＋ 导入歌曲</button><a class="button" id="demo" href="one/?template=classic">▷  体验示例</a></div>
+<small>MP3 / WAV / FLAC / M4A · LRC · JPG / PNG · Mellow 工程</small>
+</div>
+<div class="bar"><h2>选择成片模板</h2><small>导入时自动套用</small></div>
+<div id="strip"></div>
+</section>
+<section id="library">
+<div class="bar"><h2>音乐项目库</h2><button id="more">＋ 导入</button><input id="search" type="search" placeholder="搜索歌曲、歌手或专辑"><select id="sort" aria-label="项目排序"><option>最近编辑</option><option>按名称</option><option>按时长</option></select></div>
+<div class="bar tools"><label><input type="checkbox" id="all"> 全选</label><button id="batch">批量成片</button><small id="selection"></small></div>
+<div id="projects"></div>
+</section>
+<section id="queue" hidden>
+<div class="bar"><h2>导出队列</h2><button id="run" class="primary">开始队列</button><button id="pause">本条完成后暂停</button></div>
+<p id="queueInfo">按顺序逐个编码，请保持本页打开。完成后可单独下载。</p>
+<div id="jobs"></div>
+</section>
+<p role="status" id="message" hidden></p>
+<footer>素材和工程仅保存在当前浏览器。清理站点数据前，请下载工程备份。</footer>
+</main>
+<dialog id="setup"><h2>批量成片</h2><p id="summary"></p>
+<label>统一模板 <select id="preset"><option value="">保留各项目模板</option></select></label>
+<label>帧率 <select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
+<label>片段 <select id="autoLength"><option value="">保留工程选段</option><option value="0">整曲</option><option value="15">高能 15 秒</option><option value="30">高能 30 秒</option><option value="60">高能 60 秒</option></select></label>
+<fieldset id="ratios"><legend>输出画幅</legend></fieldset>
+<div class="bar"><button id="cancel">取消</button><button id="submit" class="primary">加入队列</button></div></dialog>
+<input type="file" id="files" multiple hidden accept="audio/*,.flac,.lrc,.mellow,image/*">
+<iframe id="engine" title="本机视频编码器" hidden></iframe>
+<script src="one/vendor/mediabunny.js"></script><script src="one/video-renderer.js"></script><script src="one/library.js"></script><script src="one/lyrics.js"></script><script src="home.js"></script>
+</body></html>
