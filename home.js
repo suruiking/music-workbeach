@@ -144,7 +144,7 @@ async function sameAudio(file,project){
 }
 async function ingest(files,batch=false,fromLocal=false,catalogId){
   const existing=(await run('projects','getAll')).sort((a,b)=>b.updated-a.updated);
-  const tracks=files.filter(f=>/^audio\//.test(f.type)||/\.(mp3|wav|m4a|ogg|flac|opus|aac)$/i.test(f.name));
+  const tracks=files.filter(f=>/^audio\//.test(f.type)||/\.(mp3|wav|m4a|ogg|flac|opus|aac|ncm)$/i.test(f.name));
   const packs=files.filter(f=>/\.mellow$/i.test(f.name));
   const extras=files.filter(f=>!tracks.includes(f)&&!packs.includes(f));
   const match=(f,test)=>{
@@ -156,7 +156,7 @@ async function ingest(files,batch=false,fromLocal=false,catalogId){
   const {rows}=await SmartLyrics.local();
   for(const file of [...tracks,...packs]){
     try{
-      message('正在读取 '+file.name);
+      message((/\.ncm$/i.test(file.name)?'正在解密 ':'正在读取 ')+file.name);
       let p;
       if(packs.includes(file))p=await unpack(file);
       else{
@@ -165,13 +165,14 @@ async function ingest(files,batch=false,fromLocal=false,catalogId){
           for(const p of existing)if(await sameAudio(file,p)){duplicate=p;break}
           if(duplicate){saved.push(duplicate);continue}
         }
-        const audio=file;
+        const unlocked=/\.ncm$/i.test(file.name)?await Library.ncm(file):null;
+        const audio=unlocked?.file||file;
         const tags=await metadata(audio);
-        const title=tags.title;
-        const artist=tags.artist;
-        const album=tags.album;
-        const duration=tags.duration||0;
-        const files={audio,cover:match(file,x=>x.type.startsWith('image/'))||tags.cover||await Library.sleeve(title,artist),lrc:match(file,x=>/\.lrc$/i.test(x.name))};
+        const title=unlocked?.title||tags.title;
+        const artist=unlocked?.artist||tags.artist;
+        const album=unlocked?.album||tags.album;
+        const duration=tags.duration||unlocked?.duration||0;
+        const files={audio,cover:match(file,x=>x.type.startsWith('image/'))||unlocked?.cover||tags.cover||await Library.sleeve(title,artist),lrc:match(file,x=>/\.lrc$/i.test(x.name))};
         p={id:id(),name:title,album,duration,settings:{artist,title,'classic-layout':'clean',...dock().defaults()},files,lyrics:[],updated:Date.now(),time:0};
         p.songId=SmartLyrics.savedId(audio)||SmartLyrics.validId(catalogId)||tags.songId||SmartLyrics.detectId(file.name);
         if(p.songId&&SmartLyrics.autoId())message('正在匹配网易云歌词 · '+title);

@@ -416,7 +416,13 @@
     const attempt = ++state.audioImportVersion;
     let url;
     try {
-      const source = file;
+      let source = file, unlocked = null;
+      if (/\.ncm$/i.test(file.name)) {
+        notify('正在解密 NCM…');
+        unlocked = await Library.ncm(file);
+        if (attempt !== state.audioImportVersion) return null;
+        source = unlocked.file;
+      }
       url = URL.createObjectURL(source);
       const duration = await probeAudio(url);
       if (attempt !== state.audioImportVersion) { URL.revokeObjectURL(url); return null; }
@@ -435,7 +441,7 @@
       notify('音频已替换，正在分析波形。');
       const buffer = await loadBuffer(source, version);
       if (buffer && version === state.audioVersion) notify('音频和波形已就绪。');
-      return {file:source};
+      return {file:source,unlocked};
     } catch (error) {
       if (url) URL.revokeObjectURL(url);
       if (attempt === state.audioImportVersion) notify(error.message, true);
@@ -882,23 +888,23 @@
     cut = null;
     tools.segment();
     tools.retime();
-
+    const ncm = imported.unlocked || {};
     const tags = await Library.metadata(imported.file).catch(()=>null);
     if (files.audio !== imported.file) return;
     state.songId=SmartLyrics.savedId(imported.file)||tags?.songId||SmartLyrics.detectId(file.name);
-    if (tags) {
-      const title = tags?.title || el('title').value;
-      const artist = tags?.artist || el('artist').value;
+    if (tags || ncm.title || ncm.cover) {
+      const title = ncm.title || tags?.title || el('title').value;
+      const artist = ncm.artist || tags?.artist || el('artist').value;
       el('title').value = title;
       el('artist').value = artist;
-      tools.album = tags?.album || '';
-      const cover = tags?.cover;
+      tools.album = ncm.album || tags?.album || '';
+      const cover = ncm.cover || tags?.cover;
       if (cover || !files.cover || files.cover.name === "自动封面.jpg") await importCover(cover || await Library.sleeve(title,artist));
     }
     if(!state.lyrics.length||el('lyric-name').textContent==='Summer Echo.lrc'||confirm('替换歌曲时，是否清除当前歌词并自动匹配新歌？取消可保留当前歌词。')){
       delete files.lrc;
       tools.setLyrics([]);
-      if(tags) tools.assist(true);
+      if(tags || ncm.title) tools.assist(true);
     }
     updateInfo();
   });

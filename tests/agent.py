@@ -12,6 +12,7 @@ from mcp.client.stdio import stdio_client
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+from ncm_builder import build_ncm
 
 CMD = [sys.executable, '-B', '-X', 'utf8', str(ROOT / 'mellow.py')]
 
@@ -40,10 +41,14 @@ async def check(folder):
 
         assert 'mellow_projects' in {t.name for t in (await client.list_tools()).tools}
         (folder/'broken.ncm').write_bytes(b'placeholder')
-        (folder/'example.wav').write_bytes((ROOT/'media/demo.wav').read_bytes())
+        (folder/'example.ncm').write_bytes(build_ncm(
+            (ROOT/'media/demo.wav').read_bytes(),
+            {'musicName':'NCM MCP 测试','artist':[['测试歌手','1']],'album':'导入测试',
+             'format':'wav','duration':32000},
+            (ROOT/'media/cover.jpg').read_bytes()))
         (folder/'example.lrc').write_text('[00:00.00]a\n[00:01.00]\n[00:02.00]b')
         match=(await call('search',folder=str(folder),query='example'))['matches'][0]
-        assert match['supported'] and match['format']=='wav' and match['timed_lines']==2, match
+        assert match['supported'] and match['format']=='ncm' and match['timed_lines']==2, match
         broken=(await call('search',folder=str(folder),query='broken'))['matches'][0]
         assert not broken['supported'] and broken['status']=='needs_project_or_audio', broken
         (folder/'broken.mellow').write_bytes(b'bad')
@@ -52,7 +57,14 @@ async def check(folder):
         assert found['matches'][0]['project']==result['project']
         assert 'ratio' in (await call('options'))['properties']
         assert (await call('search', folder=str(ROOT / 'media'), query='demo'))['total']
-        assert (await call('import',audio=str(folder/'example.wav')))['timed_lines']==2
+        ncm_video = folder / 'ncm.mp4'
+        ncm = await call('create_video', background=False, job=dict(
+            audio=str(folder/'example.ncm'), start=0, end=1, output=str(ncm_video),
+            template='poster', ratio='16:9', fps=24))
+        assert (ncm['title'], ncm['artist'], ncm['cover']) == ('NCM MCP 测试', '测试歌手', 'example 封面.jpg'), ncm
+        streams = json.loads(subprocess.check_output(
+            ['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', ncm_video]))['streams']
+        assert {'h264', 'aac'} <= {s['codec_name'] for s in streams}, streams
         video = folder / 'out.mp4'
         job = dict(project=result['project'], output=str(video))
         task = await call('create_video', job=job)

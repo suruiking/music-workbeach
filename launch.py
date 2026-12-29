@@ -15,10 +15,12 @@ import lyrics_link
 import local_music
 import project_store
 PROJECT_LOCK = threading.Lock()
+import ncmdump
 
 ROOT = pathlib.Path(__file__).resolve().parent
 ADDRESS = ('127.0.0.1', 53033)
 URL = 'http://%s:%d/' % ADDRESS
+NCM_LOCK = threading.BoundedSemaphore(1)
 MUSIC_LOCK = threading.BoundedSemaphore(1)
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -34,6 +36,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         self.end_headers()
         self.wfile.write(data)
+
+    def ncm_response(self, result):
+        cover = result['cover']
+        header = json.dumps({
+            'format': result['format'], 'title': result['title'], 'artist': result['artist'],
+            'album': result['album'], 'duration': result['duration'],
+            'cover': result['cover_mime'], 'audioSize': len(result['audio']),
+            'coverSize': len(cover),
+        }, ensure_ascii=False).encode()
+        if len(header) > 1000000:
+            return self.json_response(500, {'error': 'NCM 歌曲信息异常，无法导入。'})
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/vnd.mellow.ncm')
+        self.send_header('Content-Length', str(4 + len(header) + len(result['audio']) + len(cover)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.end_headers()
+        self.wfile.write(struct.pack('>I', len(header)))
+        self.wfile.write(header)
+        self.wfile.write(result['audio'])
+        if cover:
+            self.wfile.write(cover)
 
     def music_response(self, ident):
         resolved = local_music.file_for_id(ident)
@@ -104,6 +129,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.json_response(400, {'error': '请检查工程格式及大小（上限 512 MB）'})
             except OSError:
                 return self.json_response(500, {'error': '写入本地工程备份失败'})
+        if self.path == '/api/ncmdump':
+            if (self.headers.get('Host') != URL.split('/')[2]
+                    or self.headers.get('Origin') != URL.rstrip('/')
+                    or self.headers.get_content_type() != 'application/octet-stream'
+                    or self.headers.get('X-Mellow-Ncm') != '1'):
+                return self.json_response(403, {'error': '仅允许从本机 MELLOW 页面解密 NCM。'})
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+            except ValueError:
+                return self.json_response(400, {'error': 'NCM 上传长度无效。'})
+            if size <= 0:
+                return self.json_response(400, {'error': 'NCM 文件为空或上传长度缺失。'})
+            if size > ncmdump.MAX_FILE_BYTES:
+                return self.json_response(413, {'error': 'NCM 文件超过 512 MB 上限。'})
+            data = self.rfile.read(size)
+            if len(data) != size:
+                return self.json_response(400, {'error': 'NCM 上传不完整，请重试。'})
+            try:
+                with NCM_LOCK:
+                    result = ncmdump.decrypt(data)
+            except ncmdump.NcmError as error:
+                return self.json_response(422, {'error': str(error)})
+            except Exception as error:
+                self.log_error('NCM decode failed: %r', error)
+                return self.json_response(500, {'error': 'NCM 解密失败，请检查文件后重试。'})
+            return self.ncm_response(result)
         if self.path == '/api/music/scan':
             if (self.headers.get('Host') != URL.split('/')[2]
                     or self.headers.get('Origin') != URL.rstrip('/')

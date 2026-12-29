@@ -284,7 +284,7 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 <aside class="panel left" aria-label="项目设置">
 <section id="pane-files" class="settings" hidden><h2>素材库</h2>
   <div class="section-title">工程素材 <button class="pill" id="match">匹配歌词和封面</button></div>
-  <div class="file"><span class="file-icon" aria-hidden="true">♫</span><span class="filename"><span id="audio-name">Summer Echo.wav</span><small id="audio-details">音频 · 正在读取</small></span><button id="choose-audio" type="button" aria-label="替换音频">替换</button><input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" hidden></div>
+  <div class="file"><span class="file-icon" aria-hidden="true">♫</span><span class="filename"><span id="audio-name">Summer Echo.wav</span><small id="audio-details">音频 · 正在读取</small></span><button id="choose-audio" type="button" aria-label="替换音频">替换</button><input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm,.ncm" hidden></div>
   <div class="file"><span class="file-icon art" id="art-thumb" aria-hidden="true"></span><span class="filename"><span id="cover-name">cover.jpg</span><small id="cover-details">图片 · 960 × 960</small></span><button id="choose-cover" type="button" aria-label="替换封面">替换</button><input id="file-cover" type="file" accept="image/*,.avif,.webp,.gif" hidden></div>
   <div class="file"><span class="file-icon lyric" aria-hidden="true">LRC</span><span class="filename"><span id="lyric-name">Summer Echo.lrc</span><small id="lyric-details">双语歌词 · 8 句</small></span><button id="choose-lyric" type="button" aria-label="替换歌词">替换</button><input id="file-lyric" type="file" accept=".lrc,.txt,text/plain" hidden></div>
   <div class="section-title">歌曲信息</div>
@@ -544,7 +544,7 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 <script src="assistant.js?v=smart3" defer></script>
 <script src="editor.js?v=frame1" defer></script>
 <dialog id="resource-drawer" aria-label="音乐、项目和导出管理"><iframe id="resources" title="工作台资源"></iframe></dialog>
-<input id="desk-import" type="file" multiple hidden accept="audio/*,.flac,.lrc,.mellow,image/*">
+<input id="desk-import" type="file" multiple hidden accept="audio/*,.flac,.ncm,.lrc,.mellow,image/*">
 <script src="dock.js?v=desk1" defer></script>
 <script src="workspace.js?v=blur1" defer></script>
 <script src="framing.js?v=blur1" defer></script>

@@ -18,13 +18,17 @@ slot=asyncio.Semaphore(1)
 
 @server.tool()
 def mellow_search(query:str='',folder:str|None=None,limit:int=30)->dict:
-    """List local music, sidecars and format support."""
+    """List local tracks and sidecars. supported includes classic NCM, which is decrypted locally for import."""
     return search(query,folder,max(1,min(limit,200)))
 
 
 @server.tool()
 def mellow_import(audio: str) -> dict:
-    """Check playable audio and return metadata and a reusable preview/export job."""
+    """Import one local song by path. MP3, FLAC, WAV, M4A, AAC, OGG, OPUS and classic NCM are
+    all supported. Classic .ncm is a valid, locally authorized source: decrypt it locally and
+    import it directly, do not ask the user to convert or replace it. Return metadata, cover,
+    LRC status and a reusable job for mellow_preview or mellow_create_video.
+    """
     return import_local_audio(audio)
 
 

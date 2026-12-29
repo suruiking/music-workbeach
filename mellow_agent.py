@@ -16,12 +16,15 @@ from playwright.async_api import async_playwright
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import local_music
+import ncmdump
 import project_store
 import lyrics_service
 
 ROOT = Path(__file__).resolve().parent
 AUDIO = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus'}
+SOURCE_AUDIO = AUDIO | {'.ncm'}
 IMAGE = {'.jpeg', '.jpg', '.png', '.webp'}
+NCM_COVER = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp'}
 ORIGIN = 'http://127.0.0.1:53033'
 IMPORT_ROOT = ROOT / 'exports' / 'agent-imports'
 
@@ -29,7 +32,7 @@ IMPORT_ROOT = ROOT / 'exports' / 'agent-imports'
 class Job(BaseModel):
     """Choose exactly one source. Local paths are preferred over ambiguous names."""
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
-    audio: str | None = None
+    audio: str | None = Field(None, description='Local audio, including .ncm; NCM is decrypted locally')
     song: str | None = Field(None, description='Unique title or ID in local music')
     folder: str | None = None
     project: str | None = Field(None, description='Portable .mellow file')
@@ -107,6 +110,15 @@ def lyric_status(path):
         return 'unreadable', None
 
 
+def ncm_container(path):
+    """Cheaply recognize an NCM container without decrypting the song."""
+    try:
+        with path.open('rb') as handle:
+            return handle.read(len(ncmdump.MAGIC))==ncmdump.MAGIC
+    except OSError:
+        return False
+
+
 def search(query='', folder=None, limit=30):
     """Discover local tracks. supported means the audio can be imported and rendered."""
     data=local_music.scan_directory(local_path(folder)) if folder else local_music.auto_scan()
@@ -120,7 +132,8 @@ def search(query='', folder=None, limit=30):
         if query.strip().casefold() not in ' '.join(fields).casefold():
             continue
         suffix=path.suffix.lower()
-        supported=t['size']>0 and suffix in AUDIO
+        supported=t['size']>0 and (suffix in AUDIO or
+                (suffix=='.ncm' and t['size']<=ncmdump.MAX_FILE_BYTES and ncm_container(path)))
         if not supported and 'duration' in info:
             info=dict(info)
             info['catalog_duration_unverified']=info.pop('duration')
@@ -137,8 +150,36 @@ def search(query='', folder=None, limit=30):
     return dict(root=data['root'],matches=matches[:limit],total=len(matches),truncated=data.get('truncated',False) or len(matches)>limit)
 
 
+def unpack_ncm(path, scratch):
+    """Decrypt an NCM into *scratch* and return the playable path and source hints."""
+    try:
+        if path.stat().st_size>ncmdump.MAX_FILE_BYTES:
+            raise ValueError('NCM 文件超过 512 MB 上限。')
+        data=path.read_bytes()
+    except OSError as error:
+        raise ValueError(f'无法读取 NCM 文件：{path.name}') from error
+    try:
+        decoded=ncmdump.decrypt(data)
+    except ncmdump.NcmError as error:
+        raise ValueError(f'NCM 音频导入失败：{error}') from error
+    suffix='.'+str(decoded.get('format') or '').lower()
+    if suffix not in AUDIO:
+        raise ValueError(f'NCM 中的音频格式不受支持：{decoded.get("format") or "未知"}')
+    target=scratch/(path.stem+suffix)
+    target.write_bytes(decoded['audio'])
+    hints={key:decoded[key] for key in ('title','artist','album','duration') if decoded.get(key)}
+    cover=None
+    if decoded.get('cover'):
+        extension=NCM_COVER.get(decoded.get('cover_mime'))
+        if extension:
+            cover=scratch/(path.stem+' 封面'+extension)
+            cover.write_bytes(decoded['cover'])
+    return target,hints,cover
+
+
 def sources(job, scratch=None):
     hints={}
+    ncm_cover=None
     if job.project:
         files={'project':media_path(job.project,{'.mellow'})}
     else:
@@ -154,7 +195,11 @@ def sources(job, scratch=None):
             if len(candidates)!=1:
                 raise ValueError(f'本地匹配到 {len(candidates)} 首，请用 search 确认后指定 audio 路径')
             audio=candidates[0]['path']
-        original=path=media_path(str(ROOT/'media/demo.wav') if job.demo else audio,AUDIO)
+        original=path=media_path(str(ROOT/'media/demo.wav') if job.demo else audio,SOURCE_AUDIO)
+        if path.suffix.lower()=='.ncm':
+            if scratch is None:
+                raise ValueError('无法为 NCM 创建临时解码目录。')
+            path,hints,ncm_cover=unpack_ncm(path,scratch)
         files={'audio':path}
         if job.demo:
             files['cover']=ROOT/'media/projects/mellow-coast/cover.png'
@@ -162,6 +207,8 @@ def sources(job, scratch=None):
             sibling=original.with_suffix(ext)
             if role not in files and sibling.is_file():
                 files[role]=sibling
+        if ncm_cover and 'cover' not in files:
+            files['cover']=ncm_cover
     for role,value,types in [('cover',job.cover,IMAGE),('background',job.background,IMAGE),('lrc',job.lyrics,{'.lrc'})]:
         if value:
             files[role]=media_path(value,types)
@@ -195,9 +242,28 @@ def _persist_import(source,destination):
 
 
 def import_audio(value):
-    source=media_path(value,AUDIO)
-    files,hints=sources(Job(audio=str(source)))
-    cache_dir=None
+    """Prepare one local song for rendering, decrypting NCM into a reusable file."""
+    source=media_path(value,SOURCE_AUDIO)
+    ncm=source.suffix.lower()=='.ncm'
+    with tempfile.TemporaryDirectory(prefix='mellow-import-') as folder:
+        scratch=Path(folder)
+        files,hints=sources(Job(audio=str(source)),scratch)
+        cache_dir=_import_dir(source) if ncm else None
+        if cache_dir:
+            cache_dir.mkdir(parents=True,exist_ok=True)
+            stem=_safe_import_stem(source.stem)
+            for role,path in list(files.items()):
+                path=Path(path)
+                if not path.resolve().is_relative_to(scratch.resolve()):
+                    continue
+                suffix=path.suffix.lower()
+                if role=='audio':
+                    name=stem+suffix
+                elif role=='cover':
+                    name=stem+' 封面'+suffix
+                else:
+                    name=f'{stem} - {role}{suffix}'
+                files[role]=_persist_import(path,cache_dir/name)
     audio=files['audio']
     lyrics=files.get('lrc')
     status,count=lyric_status(Path(lyrics)) if lyrics else ('absent',0)
@@ -208,6 +274,7 @@ def import_audio(value):
         'audio_format':audio.suffix.lower().lstrip('.'),
         'supported':True,
         'imported':True,
+        'ncm':ncm,
         'title':hints.get('title') or None,
         'artist':hints.get('artist') or None,
         'album':hints.get('album') or None,
@@ -231,7 +298,9 @@ def import_audio(value):
 
 
 def import_local_audio(audio: str) -> dict:
-    source = media_path(audio, AUDIO)
+    """Inspect playable media, decrypting classic NCM locally for reuse."""
+    source = media_path(audio, SOURCE_AUDIO)
+    ncm = source.suffix.lower()=='.ncm'
     result = import_audio(str(source))
     playable = Path(result['audio'])
     inputs = ['-v', 'error', '-protocol_whitelist', 'file',
@@ -261,7 +330,13 @@ def import_local_audio(audio: str) -> dict:
     tags = {k.lower(): v.strip() for src in (track or {}, fmt)
             for k, v in src.get('tags', {}).items() if v.strip()}
     artist, sep, title = source.stem.partition(' - ')
-    result.update(title=tags.get('title') or (title if sep else source.stem),
+    if ncm:
+        result.update(
+            title=result.get('title') or tags.get('title') or (title if sep else source.stem),
+            artist=result.get('artist') or tags.get('artist') or (artist if sep else None),
+            album=result.get('album') or tags.get('album'))
+    else:
+        result.update(title=tags.get('title') or (title if sep else source.stem),
                       artist=tags.get('artist') or (artist if sep else None), album=tags.get('album'))
     for key, limit in [('title', 120), ('artist', 100)]:
         if result[key]:

@@ -16,7 +16,7 @@ def main():
         items.add_argument('query',nargs='?',default='')
         items.add_argument('--folder')
         items.add_argument('--limit',type=int,choices=range(1,201),metavar='1-200',default=30)
-    local=commands.add_parser('import',help='导入本地歌曲，返回可复用 job')
+    local=commands.add_parser('import',help='导入本地歌曲（含 NCM），返回可复用 job')
     local.add_argument('audio')
     many=commands.add_parser('batch',help='依次执行 JSON 数组')
     many.add_argument('manifest',type=Path)

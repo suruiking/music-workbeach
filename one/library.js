@@ -72,6 +72,48 @@
         duration:await input.computeDuration().catch(()=>0)};
     }finally{input.dispose()}
   }
+  // Ask the local MELLOW server to unwrap .ncm files. The NCM never leaves
+  // this computer; the response carries metadata, audio and cover in one frame.
+  async function ncm(file){
+    if(file.size>536870912) throw Error('NCM 文件超过 512 MB 上限。');
+    const mimes={mp3:'audio/mpeg',flac:'audio/flac',m4a:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',wav:'audio/wav'};
+    let response;
+    try{
+      response=await fetch('/api/ncmdump',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Mellow-Ncm':'1'},body:file});
+    }catch{
+      throw Error('无法连接本机 NCM 解密服务，请通过 MELLOW.cmd 或 python launch.py 启动。');
+    }
+    if(!response.ok){
+      let detail='';
+      try{detail=(await response.json()).error||''}catch{}
+      if(!detail&&[404,405,501].includes(response.status))detail='当前服务器没有 NCM 解密接口，请通过 python launch.py 启动 MELLOW。';
+      throw Error(detail||'NCM 解密失败（HTTP '+response.status+'）。');
+    }
+    let blob;
+    try{blob=await response.blob()}catch{throw Error('NCM 解密结果传输中断，请重试。')}
+    let headerSize,info;
+    try{
+      if(blob.size<4)throw Error();
+      headerSize=new DataView(await blob.slice(0,4).arrayBuffer()).getUint32(0);
+      if(!headerSize||headerSize>1000000||4+headerSize>blob.size)throw Error();
+      info=JSON.parse(await blob.slice(4,4+headerSize).text());
+    }catch{throw Error('NCM 解密响应格式异常，请更新 MELLOW 后重试。')}
+    const format=String(info.format||'').toLowerCase();
+    const mime=mimes[format];
+    const start=4+headerSize,audioSize=info.audioSize,coverSize=info.coverSize;
+    if(!mime||!Number.isInteger(audioSize)||!Number.isInteger(coverSize)||
+       audioSize<1||coverSize<0||start+audioSize+coverSize!==blob.size){
+      throw Error('NCM 解密响应格式异常或音频格式不受支持。');
+    }
+    const base=file.name.replace(/\.ncm$/i,'')||'NCM 音频';
+    const audio=new File([blob.slice(start,start+audioSize)],base+'.'+format,{type:mime});
+    const cover=coverSize&&info.cover
+      ?new File([blob.slice(start+audioSize)],base+' 封面.'+({ 'image/jpeg':'jpg','image/png':'png','image/gif':'gif','image/bmp':'bmp','image/webp':'webp' }[info.cover]||'img'),{type:info.cover})
+      :null;
+    const text=value=>typeof value==='string'?value:'';
+    return {file:audio,cover,title:text(info.title),artist:text(info.artist),album:text(info.album),
+      duration:Number.isFinite(info.duration)?info.duration:0,format};
+  }
   // Length-prefixed manifest followed by raw files, avoiding base64 expansion.
   function pack(p){
     const entries=Object.entries(p.files).filter(([,file])=>file);
@@ -186,6 +228,6 @@
         name:[p.name,templates[settings.template],ratio.replace(':','x'),fps+'fps',key.slice(0,8)].join('_')+'.mp4'});
     }
   }
-  window.Library={styles,run,id,templates,metadata,sleeve,backup,unpack,download,enqueue,
+  window.Library={styles,run,id,templates,metadata,ncm,sleeve,backup,unpack,download,enqueue,
     waitForBackup:()=>syncing};
 })();
