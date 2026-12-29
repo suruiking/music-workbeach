@@ -36,7 +36,25 @@
     return fit;
   }
 
-  function drawHighlightedText(ctx, text, x, y, maxWidth, progress) {
+  function drawHighlightedText(ctx,text,x,y,maxWidth,progress){
+    const style=ctx.lyricStyle||{};
+    ctx.save();
+    const family={serif:'"SimSun",serif',kai:'"KaiTi",serif',mono:'monospace'}[style.font];
+    if(family)ctx.font=ctx.font.replace(/px .+$/,'px '+family);
+    if(style.motion==='lift')ctx.translate(0,Math.min(ctx.canvas.width,ctx.canvas.height)*.009*(1-style.phase)**2);
+    if(style.motion==='fade'||style.motion==='lift')ctx.globalAlpha*=.4+.6*style.phase;
+    if(style.motion==='spring'){
+      const shift=Math.min(ctx.canvas.width,ctx.canvas.height)*.008*Math.exp(-4.4*style.phase)*Math.cos(9*style.phase);
+      ctx.translate(0,shift);ctx.globalAlpha*=Math.min(1,.68+style.phase*2);
+    }
+    if(style.motion==='blur'&&style.phase<1){
+      ctx.filter='blur('+(1-style.phase)**2*ctx.canvas.height*.006+'px)';
+      ctx.globalAlpha*=.2+.8*style.phase;
+    }
+    paintText(ctx,text,x,y,maxWidth,progress);
+    ctx.restore();
+  }
+  function paintText(ctx, text, x, y, maxWidth, progress) {
     ctx.fillStyle = progress == null ? '#fff' : '#ffffff8c';
     const fit = fitText(ctx,text,x,y,maxWidth);
     if (progress == null || progress <= 0 || !fit) return;
@@ -50,12 +68,16 @@
     const left = ctx.textAlign === 'center' ? x - totalWidth / 2 : x;
     ctx.save();
     ctx.beginPath(); ctx.rect(left,y - ctx.canvas.height,filledWidth,ctx.canvas.height * 2); ctx.clip();
-    ctx.fillStyle = '#fff3d2';
+    ctx.fillStyle = ctx.lyricStyle?.color||'#fff3d2';
+    if(ctx.lyricStyle?.motion==='glow'){
+      ctx.shadowBlur=ctx.canvas.height*.012;ctx.shadowColor=ctx.fillStyle;
+    }
     ctx.fillText(fit,x,y,maxWidth);
     ctx.restore();
   }
 
   function drawWave(ctx, values, x, y, width, height, colors = ['#fff4ef', '#e3b4ec', '#b7d8ff']) {
+    if(ctx.fx&&MellowFX.spectrum(ctx,x,y,width,height))return;
     const gap = width / values.length;
     const barWidth = Math.max(1.4, gap * 0.58);
     const gradient = ctx.createLinearGradient(0, y, 0, y + height);
@@ -71,6 +93,7 @@
   }
 
   function drawSignalWave(ctx, values, x, y, width, height) {
+    if(ctx.fx&&MellowFX.spectrum(ctx,x,y,width,height))return;
     ctx.save();
     const gap = width / values.length;
     const lineWidth = Math.max(1, gap * .28);
@@ -94,10 +117,46 @@
   }
 
   const background = {cover:null, ready:false, blur:null, dark:null, canvas:null};
+  // Keep the soft backdrop at a lower resolution. Video frames change on each draw.
+  const mattes=new WeakMap();
+  let liveMatte;
+  function matte(ctx,image,w,h,blur){
+    const live=!image.naturalWidth;
+    const layer=(live?liveMatte:mattes.get(image))||document.createElement('canvas');
+    const key=[image.src,w,h,blur].join('|');
+    if(live||layer.key!==key){
+      if(layer.width!==Math.ceil(w/4)||layer.height!==Math.ceil(h/4)){
+        layer.width=Math.ceil(w/4);layer.height=Math.ceil(h/4);
+      }
+      const back=layer.getContext('2d'),r=blur*layer.width/960,pad=r*3;
+      back.clearRect(0,0,layer.width,layer.height);
+      back.filter='blur('+r+'px)';
+      coverImage(back,image,-pad,-pad,layer.width+2*pad,layer.height+2*pad);
+      layer.key=key;
+      if(live)liveMatte=layer;else mattes.set(image,layer);
+    }
+    ctx.drawImage(layer,0,0,w,h);
+  }
+  function frameImage(ctx,image,w,h,f,scale,base){
+    const sw=image.naturalWidth||image.videoWidth||image.width;
+    const sh=image.naturalHeight||image.videoHeight||image.height;
+    if(!sw||!sh)return;
+    const fit=f.fit==='cover'?Math.max(w/sw,h/sh):Math.min(w/sw,h/sh);
+    const iw=sw*fit*scale*f.zoom/100,ih=sh*fit*scale*f.zoom/100;
+    const x=(w-iw)/2+w*f.x/100,y=(h-ih)/2+h*f.y/100;
+    ctx.save();
+    ctx.fillStyle=f.base||base||'#27213b';
+    ctx.fillRect(0,0,w,h);
+    if(f.fit==='blur')matte(ctx,image,w,h,f.blur);
+    else if(f.fit==='cover'&&(x>0||y>0||x+iw<w||y+ih<h))matte(ctx,image,w,h,24);
+    if(f.fit!=='blur'&&f.blur)ctx.filter='blur('+(f.blur*w/960)+'px)';
+    ctx.drawImage(image,x,y,iw,ih);
+    ctx.restore();
+  }
   function getBackground(project, width, height) {
     const {backgroundMode, backgroundImage, backgroundColor, blur, dark} = project;
     const cover = backgroundMode === 'image' && backgroundImage ? backgroundImage : project.cover;
-    const style = backgroundMode === 'solid' ? backgroundColor : backgroundMode;
+    const style = JSON.stringify([backgroundMode,backgroundColor,project.framing]);
     const ready = !!(cover?.complete && cover.naturalWidth);
     if (background.canvas && background.style === style && background.cover === cover?.src && background.ready === ready && background.blur === blur && background.dark === dark && background.canvas.width === width && background.canvas.height === height) return background.canvas;
     const canvas = document.createElement('canvas');
@@ -107,17 +166,21 @@
     back.fillRect(0, 0, width, height);
     if (ready && backgroundMode !== 'solid') {
       back.save();
-      const radius = blur * width / 960;
-      back.filter = 'blur(' + radius + 'px)';
-      if (backgroundMode === 'auto') {
-        coverImage(back, cover, -width * .2, -height * .22, width * 1.4, height * 1.44);
-      } else {
-        const pad = 2 * radius;
-        coverImage(back, cover, -pad, -pad, width + pad * 2, height + pad * 2);
+      if(project.framing){
+        frameImage(back,cover,width,height,project.framing,1,backgroundColor);
+      }else{
+        const radius = blur * width / 960;
+        back.filter = 'blur(' + radius + 'px)';
+        if (backgroundMode === 'auto') {
+          coverImage(back, cover, -width * .2, -height * .22, width * 1.4, height * 1.44);
+        } else {
+          const pad = 2 * radius;
+          coverImage(back, cover, -pad, -pad, width + pad * 2, height + pad * 2);
+        }
       }
       back.restore();
     }
-    if (backgroundMode === 'auto') {
+    if (backgroundMode === 'auto'&&!project.framing) {
       const shade = back.createLinearGradient(0, 0, width, height);
       shade.addColorStop(0, 'rgba(26,35,89,.27)');
       shade.addColorStop(.4, 'rgba(52,43,92,.27)');
@@ -150,6 +213,7 @@
     const center = width / 2, margin = width * .083, textWidth = width - 2 * margin;
     ctx.save();
     ctx.drawImage(getBackground(project, width, height), 0, 0);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f4eafbb0';
     ctx.font = '500 ' + Math.round(width * .018) + 'px Arial,sans-serif';
@@ -305,7 +369,8 @@
     const discY = height * (wideMist ? .527 : .465);
     const radius = wideMist ? Math.min(height * .232, width * .136)
       : Math.min(height * (portrait ? .16 : .184), column * .30);
-    const base = mist ? null : getBackground(project, width, height);
+    const base = mist&&!project.framing ? null : getBackground(mist?
+      {...project,backgroundMode:'cover'}:project, width, height);
     // Reuse the tinted cover and sleeve until artwork or effects change.
     if (vinylBackdrop?.base !== base || vinylBackdrop.cover !== cover.src || vinylBackdrop.ready !== cover.complete ||
         vinylBackdrop.canvas.width !== width || vinylBackdrop.canvas.height !== height ||
@@ -319,7 +384,8 @@
         back.fillRect(0, 0, width, height);
         if (cover.complete && cover.naturalWidth) {
           back.globalAlpha = .29;
-          coverImage(back, cover, 0, 0, width, height);
+          if(base)back.drawImage(base,0,0);
+          else coverImage(back, cover, 0, 0, width, height);
           back.globalAlpha = 1;
         }
         const wash = back.createLinearGradient(0, 0, 0, height);
@@ -328,7 +394,7 @@
         wash.addColorStop(1, '#54364f66');
         back.fillStyle = wash;
         back.fillRect(0, 0, width, height);
-      } else if (project.backgroundMode === 'auto') {
+      } else if (project.backgroundMode === 'auto'&&!project.framing) {
         back.drawImage(base, 0, 0, 1, 1);
         back.drawImage(canvas, 0, 0, 1, 1, 0, 0, width, height);
         back.globalAlpha = .24;
@@ -339,7 +405,11 @@
       } else {
         back.drawImage(base, 0, 0);
       }
+      let sleeve=null;
       if (!portrait && cover.naturalWidth) {
+        sleeve=document.createElement('canvas');
+        sleeve.width=width;sleeve.height=height;
+        const back=sleeve.getContext('2d');
         const maxHeight = mist && project.showProgress ? .70 : .87;
         const scale = Math.min(width * .39 / cover.naturalWidth, height * maxHeight / cover.naturalHeight);
         const w = cover.naturalWidth * scale, h = cover.naturalHeight * scale;
@@ -350,11 +420,14 @@
         const sleeveY = mist && project.showProgress ? .465 : .5;
         back.drawImage(cover, width * (mist ? .236 : .254) - w / 2, height * sleeveY - h / 2, w, h);
       }
-      vinylBackdrop = {base, canvas, cover:cover.src, ready:cover.complete, showProgress:project.showProgress};
+      vinylBackdrop = {base, canvas, sleeve, cover:cover.src, ready:cover.complete, showProgress:project.showProgress};
     }
     ctx.save();
     ctx.drawImage(vinylBackdrop.canvas, 0, 0);
-    drawTurntable(ctx, cover, center, discY, radius, time);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
+    if(vinylBackdrop.sleeve)ctx.drawImage(vinylBackdrop.sleeve,0,0);
+    const rotation=project.fx?.spin?MellowFX.rotation(time,duration)+(project.spinOffset||0):time;
+    drawTurntable(ctx, cover, center, discY, radius, rotation);
     if (mist) {
       ctx.shadowColor = '#44293b99';
       ctx.shadowBlur = 7;
@@ -376,7 +449,8 @@
       });
       const waveX = wideMist ? width * .497 : center;
       const waveY = height * (wideMist ? .61 : .249);
-      const waveWidth = wideMist ? width * .073 : 76 * unit;
+      const customWave=project.fx&&project.fx.wave!=='default';
+      const waveWidth = wideMist ? width * .073 : (customWave?205:76) * unit;
       const waveHeight = wideMist ? height * .096 : 44 * unit;
       drawWave(ctx, bars, waveX - waveWidth / 2, waveY - waveHeight / 2, waveWidth, waveHeight, ['white','white','white']);
     }
@@ -431,6 +505,7 @@
     const textW = vertical ? w - 2 * left : x - left - .045 * w;
     ctx.save();
     ctx.drawImage(getBackground({...project,cover:art},w,h),0,0);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
     ctx.shadowColor = '#10142866';
     ctx.shadowBlur = 30;
     ctx.shadowOffsetY = 13;
@@ -496,9 +571,19 @@
     ctx.save();
     ctx.fillStyle = '#27213b';
     ctx.fillRect(0,0,w,h);
+    const f=project.framing;
+    const draw=(image,z)=>{
+      if(!f)return coverImage(ctx,image,-w*z,-h*z,w*(1+2*z),h*(1+2*z));
+      const phase=Math.min(1,Math.max(0,time/(duration||1)));
+      const movement={
+        auto:f.fit==='cover'?2*z/.55:0,still:0,in:.45*phase,out:.45*(1-phase),
+        breathe:.09*(1-Math.cos(time*Math.PI/4)),beat:.19*(project.fx?.framePulse||0)
+      }[f.motion];
+      frameImage(ctx,image,w,h,f,1+movement*f.power/100,project.backgroundColor);
+    };
     if (project.slide) {
       const {image,previous,previousZoom,opacity,zoom} = project.slide;
-      const draw = (img,z) => coverImage(ctx,img,-w*z,-h*z,w*(1+2*z),h*(1+2*z));
+
       if (previous) {
         draw(previous,previousZoom);
         ctx.globalAlpha = opacity;
@@ -507,7 +592,7 @@
       ctx.globalAlpha = 1;
     } else if (project.videoFrame || source.naturalWidth) {
       const zoom = project.videoFrame ? 0 : .035 * (1 - Math.cos(time * Math.PI / 8));
-      coverImage(ctx,source,-w * zoom,-h * zoom,w * (1 + 2 * zoom),h * (1 + 2 * zoom));
+      draw(source,zoom);
     }
     ctx.fillStyle = 'rgba(12,10,29,' + project.dark / 150 + ')';
     ctx.fillRect(0,0,w,h);
@@ -518,6 +603,7 @@
     shade.addColorStop(1,'#090a20ad');
     ctx.fillStyle = shade;
     ctx.fillRect(0,0,w,h);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.shadowColor = '#100d29aa';
@@ -547,6 +633,61 @@
   }
 
   function drawFrame(ctx, project, time, duration, values) {
+    if(project.framing?.blurOnly)project={...project,blur:project.framing.blur,framing:null};
+    else if(project.framing)project={...project,dark:100-project.framing.brightness};
+    ctx.fx=project.fx;
+    ctx.lyricStyle=project.lyricStyle;
+    try{
+      drawScene(ctx,project,time,duration,values);
+      if(project.fx)MellowFX.finish(ctx,project,time,duration);
+    }finally{ctx.fx=null;ctx.lyricStyle=null}
+  }
+
+  function cleanCover(ctx,p,time,duration,values){
+    const {width:w,height:h}=ctx.canvas;
+    const portrait=h>w;
+    const u=Math.min(w,h);
+    const side=portrait?Math.min(w*.68,h*.405):Math.min(w*.425,h*.78);
+    const x=portrait?w*.5:w*.554;
+    const span=w*(portrait?.86:.39);
+    const anchor=portrait?h*.53:h*.235;
+    const artX=portrait?(w-side)/2:(w*.54-side)/2;
+    const artY=portrait?h*.061:(h-side)/2;
+    ctx.save();
+    ctx.drawImage(getBackground({...p,blur:p.blur*.46},w,h),0,0);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
+    if(p.cover?.naturalWidth)drawAlbum(ctx,p.cover,artX,artY,side,u*.006);
+    ctx.textAlign=portrait?'center':'left';ctx.textBaseline='middle';
+    ctx.shadowColor='#0b122845';ctx.shadowBlur=.006*u;
+    const face='"Yu Mincho","SimSun",Georgia,serif';
+    const scale=portrait?Math.min(u,h*.63):w*.5625;
+    function line(text,offset,size,spacing,family){
+      ctx.font=(scale*size)+'px '+family;
+      ctx.letterSpacing=spacing*scale+'px';
+      ctx.fillStyle='white';ctx.fillText(text,x,anchor+offset*scale,span);
+    }
+    line('NOW PLAYING',0,.023,.013,'Georgia,serif');
+    line(p.title,.103,.103,.006,face);
+    line(p.artist,.218,.028,.009,'Georgia,serif');
+    ctx.letterSpacing='0px';
+    const lyricY=anchor+scale*.343;
+    ctx.font=scale*.052+'px '+face;
+    ctx.font=scale*.052*Math.min(1,span/Math.max(1,ctx.measureText(p.current).width))+'px '+face;
+    drawHighlightedText(ctx,p.current,x,lyricY,span,p.highlight);
+    if(p.showTranslation&&p.translation)line(p.translation,.412,.035,.002,face);
+    ctx.letterSpacing='0px';ctx.shadowBlur=0;
+    const start=portrait?x-span/2:x;
+    if(p.showWave)drawSignalWave(ctx,values,start,anchor+.476*scale,span,.092*scale);
+    if(p.showProgress){
+      const y=anchor+.606*scale;
+      ctx.fillStyle='#ffffff38';ctx.fillRect(start,y,span,2);
+      ctx.fillStyle='#ffffffd9';ctx.fillRect(start,y,span*Math.min(1,time/(duration||1)),2);
+    }
+    ctx.restore();
+  }
+
+  function drawScene(ctx, project, time, duration, values) {
+    if(project.template==='classic'&&project.classicLayout==='clean')return cleanCover(ctx,project,time,duration,values);
     if (project.template === 'poster') return drawPoster(ctx, project, time, duration, values);
     if (project.template === 'loop') return drawLoop(ctx, project, time, duration, values);
     if (project.template === 'vinyl') {
@@ -564,6 +705,7 @@
     ctx.save();
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(getBackground(project, width, height), 0, 0);
+    if(ctx.fx)MellowFX.atmosphere(ctx,time);
     ctx.scale(scale, scale);
 
     ctx.textBaseline = 'middle';

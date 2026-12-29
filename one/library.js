@@ -10,7 +10,10 @@
     return new Promise((resolve,reject)=>{
       const tx=conn.transaction(store,action.startsWith('get')?'readonly':'readwrite');
       const req=tx.objectStore(store)[action](...args);
-      tx.oncomplete=()=>resolve(req.result);
+      tx.oncomplete=()=>{
+        resolve(req.result);
+        if(store==='projects' && action==='put' && enabled()) schedule(args[0]);
+      };
       tx.onabort=()=>reject(tx.error);
     });
   }
@@ -62,19 +65,89 @@
       const pic=tags.images?.find(x=>x.kind==='coverFront')||tags.images?.[0];
       const parts=file.name.replace(/\.[^.]+$/,'').split(' - ');
       const artist=parts.length>1?parts.shift():'';
-      return {title:tags.title||parts.join(' - '),artist:tags.artist||artist,album:tags.album||'',
+      const songId=window.SmartLyrics?.detectId(file.name,tags.comment,tags.description,tags.url,tags.source,
+        ...Object.entries(tags.raw||{}).filter(([,v])=>typeof v==='string').map(([k,v])=>k+':'+v));
+      return {songId,title:tags.title||parts.join(' - '),artist:tags.artist||artist,album:tags.album||'',
         cover:pic && new File([pic.data],'内嵌封面',{type:pic.mimeType}),
         duration:await input.computeDuration().catch(()=>0)};
     }finally{input.dispose()}
   }
   // Length-prefixed manifest followed by raw files, avoiding base64 expansion.
-  function backup(p){
+  function pack(p){
     const entries=Object.entries(p.files).filter(([,file])=>file);
     const files=entries.map(([key,{name,type,size}])=>({key,name,type,size}));
     const json=new TextEncoder().encode(JSON.stringify({...p,files,format:'Mellow/1'}));
     const header=new DataView(new ArrayBuffer(4));
     header.setUint32(0,json.length);
-    download(new Blob([header,json,...entries.map(([,file])=>file)]),p.name+'.mellow');
+    return new Blob([header,json,...entries.map(([,file])=>file)],{type:'application/octet-stream'});
+  }
+  function backup(p){
+    download(pack(p),p.name+'.mellow');
+  }
+
+  const localStudio=location.origin==='http://127.0.0.1:'+location.port;
+  const enabled=()=>localStudio && localStorage.mellowBackup!=='off';
+  const stamp=p=>'mellowBackupVersion:'+p.id;
+  const toggle=document.getElementById('agent-backup');
+  const retry=document.getElementById('agent-retry');
+  const status=document.getElementById('agent-state');
+  const pending=new Map();
+  let syncing=null;
+  function report(message){
+    localStorage.mellowBackupStatus=message;
+    if(status) status.textContent=message;
+  }
+  function schedule(project){
+    pending.set(project.id,project);
+    if(!syncing) syncing=Promise.resolve().then(flush);
+    return syncing;
+  }
+  async function flush(){
+    let failed=0,reason='';
+    try{
+      while(pending.size && enabled()){
+        const [key,p]=pending.entries().next().value;
+        pending.delete(key);
+        report('正在备份 · '+p.name);
+        try{
+          const body=pack(p);
+          if(body.size>512*1024*1024) throw Error('工程超过 512 MB');
+          const res=await fetch('/api/agent/backup',{method:'POST',headers:{'X-Mellow-Backup':'1'},body});
+          if(!res.ok) throw Error((await res.json().catch(()=>null))?.error||'请重启本地工作台服务');
+          localStorage.setItem(stamp(p),String(p.updated));
+        }catch(e){failed++;reason=p.name+' · '+e.message}
+      }
+      if(enabled()) report(failed?failed+' 个备份失败 · '+reason:'最近备份完成 · '+new Date().toLocaleTimeString());
+    }finally{syncing=null;pending.clear()}
+  }
+  async function syncLibrary(force=false){
+    try{
+      const keys=await run('projects','getAllKeys');
+      if(!keys.length && force) report('暂无工程，新保存时自动备份');
+      for(const key of keys){
+        if(!enabled()) break;
+        const p=await run('projects','get',key);
+        if(enabled() && p?.files?.audio && (force || localStorage.getItem(stamp(p))!==String(p.updated)))
+          await schedule(p);
+      }
+    }catch{report('读取项目库失败，请重试')}
+  }
+  if(window===window.top && enabled()) void syncLibrary();
+  if(toggle){
+    toggle.disabled=!localStudio;
+    const refresh=()=>{
+      toggle.checked=enabled();
+      retry.hidden=!toggle.checked;
+      status.textContent=toggle.checked?localStorage.mellowBackupStatus||'':'';
+    };
+    addEventListener('storage',refresh);
+    refresh();
+    retry.onclick=()=>syncLibrary(true);
+    toggle.onchange=()=>{
+      localStorage.mellowBackup=toggle.checked?'on':'off';
+      refresh();
+      if(toggle.checked) retry.click();
+    };
   }
   async function unpack(blob){
     const size=new DataView(await blob.slice(0,4).arrayBuffer()).getUint32(0);
@@ -92,15 +165,27 @@
     if(offset!==blob.size) throw Error('工程文件不完整');
     return {...p,files,id:id(),updated:Date.now()};
   }
-  async function enqueue(p,ratios,fps,template,autoLength){
+  function styles(){
+    try{
+      const items=JSON.parse(localStorage.mellowStyles||'[]');
+      return items.filter(item=>item?.settings&&Object.hasOwn(templates,item.settings.template));
+    }catch{return []}
+  }
+  async function enqueue(p,ratios,fps,template,autoLength,look){
     const batch=id();
     for(const ratio of ratios){
       const settings={...p.settings,'aspect-ratio':ratio,'export-fps':String(fps)};
-      if(template) settings.template=template;
+      if(template?.startsWith('custom/')){
+        const style=styles().find(s=>s.id===template.slice(7));
+        if(!style)throw Error('个人模板已被删除，请重新选择。');
+        Object.assign(settings,style.settings,{'aspect-ratio':ratio});
+      }else if(template) settings.template=template;
+      if(look)Object.assign(settings,MellowFX.lookSettings(look));
       const key=id();
       await run('jobs','put',{id:key,batch,created:Date.now(),status:'等待中',project:{...p,settings,autoLength},
         name:[p.name,templates[settings.template],ratio.replace(':','x'),fps+'fps',key.slice(0,8)].join('_')+'.mp4'});
     }
   }
-  window.Library={run,id,templates,metadata,sleeve,backup,unpack,download,enqueue};
+  window.Library={styles,run,id,templates,metadata,sleeve,backup,unpack,download,enqueue,
+    waitForBackup:()=>syncing};
 })();

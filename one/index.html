@@ -18,6 +18,7 @@ button{cursor:pointer;color:inherit}
 .brand span{font-size:11px;color:#77719e;letter-spacing:1.1px;margin-left:2px}
 header{height:66px;border-bottom:1px solid #c4bedc8a;padding:0 37px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(180deg,#fff8,#fff3)}
 .header-title{font-size:16px;font-weight:600;padding-left:18px;margin-left:7px;border-left:1px solid #aaa1cc}
+#back-studio{color:inherit;text-decoration:none;white-space:nowrap;cursor:pointer}
 .status{display:flex;gap:12px;align-items:center}
 .status .online{display:flex;align-items:center;color:#6d6791;gap:6px;font-size:12px}
 .online i{width:8px;height:8px;border-radius:50%;background:#75a893;box-shadow:0 0 0 3px #9bd1be41}
@@ -173,7 +174,14 @@ button:focus-visible,input:focus-visible{outline:2px solid #6a42cd;outline-offse
 .markers{display:block;position:relative;height:26px;overflow:hidden}
 .markers button{position:absolute;top:0;height:24px;border:1px solid #dbcbe9;padding:4px 5px;border-radius:4px;font-size:10px;color:#735b8b;background:#eee2f1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .markers button[aria-current="true"]{background:#e2d8f9;color:#5e479c;border-color:#aa9ada}
-.playhead{top:-10px;bottom:0;left:0;pointer-events:none}
+.playhead{top:-10px;bottom:0;left:0;z-index:4;cursor:grab}
+.playhead:after{content:"";position:absolute;inset:-8px -12px 25px}
+.timeline-track,.ruler{touch-action:none;user-select:none}
+.markers,.markers button{cursor:grab}
+.ruler{cursor:pointer}
+.playhead:hover:before,.scrubbing .playhead:before{transform:rotate(45deg) scale(1.35);background:#8954d7;box-shadow:0 0 0 2px #fff9}
+.scrubbing,.scrubbing *{cursor:grabbing;user-select:none}
+.scrubbing .playhead{background:#8954d7;box-shadow:0 0 0 1px #8954d744}
 footer{padding-bottom:18px}
 dialog{width:min(420px,calc(100% - 32px));padding:24px;border:1px solid #b1a2d6;border-radius:18px;color:var(--ink);background:linear-gradient(#fff,#f2ebfc);box-shadow:0 18px 70px #31244766}
 dialog::backdrop{background:#28224855}
@@ -216,28 +224,79 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
   .mobile-current{display:block;padding-top:8px;font-size:11px;color:#65558a;white-space:normal;line-height:1.5}
 }
 </style>
-<link rel="stylesheet" href="editor.css"></head>
+<link rel="stylesheet" href="editor.css?v=smart3"><link rel="stylesheet" href="workspace.css?v=blur1"></head>
 <body>
+<script>if(new URLSearchParams(location.search).has('new')&&!new URLSearchParams(location.search).has('id'))document.body.classList.add('blank')</script>
 <header>
-  <div class="brand"><div class="disc" aria-hidden="true"></div><div><div class="wordmark">MELLOW</div><span>MUSIC STUDIO</span></div><div class="header-title">音乐视频工作台</div></div>
-  <div class="status"><span class="online" id="saved" role="status">本地预览</span><button class="pill" id="home">项目库</button><button class="pill" id="reset" type="button">示例</button><button class="pill primary" id="export" type="button">导出视频</button></div>
+  <div class="brand"><div class="disc"></div><div class="wordmark">MELLOW</div>
+    <a id="back-studio" href="../#studio" title="新建作品">＋ 新建</a><span class="crumb">/</span><strong id="song-crumb"></strong>
+    <button id="save" title="保存工程 (Ctrl+S)" aria-label="保存工程"><i data-icon="save"></i><span id="saved" role="status">本地预览</span></button>
+  </div>
+  <div class="modes" aria-label="创作模式"><button id="quick">快速创作</button><button id="pro">专业创作</button></div>
+  <div class="status">
+    <button id="undo" title="撤销设置" aria-label="撤销设置" disabled data-icon="undo"></button>
+    <button id="redo" title="重做设置" aria-label="重做设置" disabled data-icon="redo"></button>
+    <button id="home" title="音乐项目库" aria-label="项目库" data-icon="folder"></button>
+    <button id="export" class="primary"><i data-icon="export"></i>导出视频</button>
+  </div>
 </header>
 <div class="workspace">
+<nav id="rail" aria-label="编辑工具">
+<button id="nav-import" title="新建作品，可一次导入多首"><i data-icon="plus"></i>导入</button>
+<button id="nav-music" data-panel="music"><i data-icon="audio"></i>音乐</button>
+<div id="rail-end"></div>
+<button id="nav-library" data-panel="library"><i data-icon="folder"></i>项目</button>
+<button id="nav-queue" data-panel="queue"><i data-icon="queue"></i>队列</button>
+<button id="nav-settings" data-panel="settings"><i data-icon="settings"></i>设置</button>
+</nav>
+<main class="panel main">
+  <div class="stage-head"><div class="stage-label"><i aria-hidden="true">▣</i><h2>视频预览</h2></div><div class="stage-tools"><span id="stage-resolution">1920 × 1080</span><select class="ratio" id="aspect-ratio" aria-label="画面比例"><option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option><option value="4:3">4:3 横屏</option><option value="3:4">3:4 竖屏</option></select><button class="select" id="fullscreen" aria-label="全屏" title="全屏" type="button"><i data-icon="expand"></i></button></div></div>
+  <section id="start-card" aria-label="新建音乐视频">
+    <div class="record-art" aria-hidden="true"><i></i></div>
+    <h1>开始创作音乐视频</h1>
+    <p>拖入歌曲、同名歌词和封面，也可以一次导入多首</p>
+    <div><button id="start-add"><i data-icon="plus"></i>导入歌曲</button>
+    <button data-panel="music"><i data-icon="audio"></i>本地音乐</button></div>
+    <button id="start-demo">▷　体验示例</button>
+  </section>
+  <div class="preview-shell">
+    <div class="preview" id="preview" aria-label="音乐视频画面">
+      <canvas id="ratio-preview" aria-label="当前比例的音乐视频预览" hidden></canvas>
+      <div class="video-caption"><span><i></i> NOW PLAYING</span><span>STEREO &nbsp; / &nbsp; MUSIC VIDEO</span></div>
+      <div class="video-inner">
+        <div class="album-area">
+          <div class="album"><img id="cover" src="../media/projects/mellow-coast/cover.png" alt="歌曲封面"></div>
+          <div class="album-tag"><span id="album-artist">NEON RADIO</span><span class="sparkle" aria-hidden="true">✧</span></div>
+        </div>
+        <div class="video-content">
+          <div class="music-label">♫ &nbsp; MELLOW SESSION</div>
+          <h1 class="track-title" id="preview-title">夏の余韻</h1>
+          <div class="track-trans" id="preview-subtitle">Summer Echo</div>
+          <div class="artist" id="preview-artist">NEON RADIO</div>
+          <div class="lyrics"><div class="prev-lyric" id="lyric-prev"></div><div class="lyric-ja" id="lyric-now"><span class="lyric-text" id="lyric-current-text"></span></div><div class="lyric-cn" id="lyric-translation"></div><div class="prev-lyric" id="lyric-next"></div></div>
+          <canvas class="waveform" id="wave" width="900" height="96" aria-hidden="true"></canvas>
+          <div id="preview-progress"><div class="video-progress"><span id="video-progress-fill"></span></div><div class="video-times"><span id="video-time">00:00</span><span id="video-duration">00:32</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
 <aside class="panel left" aria-label="项目设置">
-  <div class="panel-head"><h2>项目设置</h2></div>
-  <div class="section-title">素材库 <button class="pill" id="match">匹配歌词和封面</button></div>
+<section id="pane-files" class="settings" hidden><h2>素材库</h2>
+  <div class="section-title">工程素材 <button class="pill" id="match">匹配歌词和封面</button></div>
   <div class="file"><span class="file-icon" aria-hidden="true">♫</span><span class="filename"><span id="audio-name">Summer Echo.wav</span><small id="audio-details">音频 · 正在读取</small></span><button id="choose-audio" type="button" aria-label="替换音频">替换</button><input id="file-audio" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm" hidden></div>
   <div class="file"><span class="file-icon art" id="art-thumb" aria-hidden="true"></span><span class="filename"><span id="cover-name">cover.jpg</span><small id="cover-details">图片 · 960 × 960</small></span><button id="choose-cover" type="button" aria-label="替换封面">替换</button><input id="file-cover" type="file" accept="image/*,.avif,.webp,.gif" hidden></div>
   <div class="file"><span class="file-icon lyric" aria-hidden="true">LRC</span><span class="filename"><span id="lyric-name">Summer Echo.lrc</span><small id="lyric-details">双语歌词 · 8 句</small></span><button id="choose-lyric" type="button" aria-label="替换歌词">替换</button><input id="file-lyric" type="file" accept=".lrc,.txt,text/plain" hidden></div>
-  <div class="control-row"><small id="smart-status" role="status">检查歌词中…</small><button class="pill" id="smart">智能歌词</button></div>
-  <p class="notice" id="notice"  role="status" hidden></p>
-  <div class="divider"></div>
   <div class="section-title">歌曲信息</div>
   <label for="title">歌曲名称</label><input class="text-field" id="title" value="夏の余韻 / Summer Echo" maxlength="120" spellcheck="false">
   <label for="artist">歌手名称</label><input class="text-field" id="artist" value="NEON RADIO" maxlength="100" spellcheck="false">
   <div class="divider"></div>
-  <div class="section-title">画面效果</div>
-  <div class="control-row"><label for="template">视频模板</label>
+<div class="worktools"><button class="pill" id="publish">发布素材</button><button class="pill" id="queueAdd">加入队列</button><button class="pill" id="reset" type="button">打开示例</button></div>
+</section>
+<section id="pane-templates" class="settings" hidden><h2>视频模板</h2>
+<div class="tabs"><button id="builtin">内置模板</button><button id="personal">我的模板</button></div>
+<div id="builtins"><div id="cards"></div>
+  <div class="template-select" hidden><label for="template">视频模板</label>
     <select class="ratio" id="template">
       <option value="classic">01 经典封面</option>
       <option value="vinyl">02 黑胶唱片</option>
@@ -254,9 +313,10 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
     <label for="credits">作词 / 作曲</label>
     <input class="text-field" id="credits" placeholder="选填" maxlength="100">
   </div>
+  <input id="framing" type="hidden" value="{}">
   <div id="loop-settings" hidden>
     <div class="control-row">
-      <span class="filename" id="loop-name">封面缓慢推拉</span>
+      <span class="filename" id="loop-name">封面动画</span>
       <button class="pill" id="choose-loop" type="button">选择视频</button>
       <input type="file" id="file-loop" accept="video/mp4,video/webm" hidden>
     </div>
@@ -266,6 +326,7 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 <div class="control-row"><label for="transition">转场</label><select class="ratio" id="transition"><option value="fade">交叉淡化</option><option value="cut">直接切换</option></select></div>
 </div><label for="series">栏目名称</label>
     <input class="text-field" id="series" value="日推歌单" maxlength="40">
+    <div id="loop-framing"></div>
   </div>
   <div class="control-row" id="clear-visual-row" hidden>
     <button class="pill" id="clear-visual" type="button">恢复使用封面</button>
@@ -276,6 +337,54 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
       <option value="plain">纯色黑胶</option>
       <option value="mist">柔雾黑胶</option>
     </select>
+  </div>
+</div>
+<div id="personal-list" hidden><p id="no-styles">还没有个人模板。调整画面后，点击「存为模板」即可复用。</p>    <div class="control-row"><select class="ratio" id="styles" aria-label="个人模板"></select><button class="pill" id="use-style">套用</button></div>
+    <div class="control-row"><button class="pill" id="save-style">存为模板</button><button class="pill" id="remove-style">删除模板</button></div>
+    <small>保存当前版式、画幅、配色和动画，图片及视频需单独选择。</small>
+</div>
+  <section id="fx-panel" aria-label="视觉风格">
+    <div class="section-title">视觉风格 <span id="fx-name">原版</span></div>
+    <div id="fx-looks">
+      <button data-look="plain" style="--sky:#ded9f5;--sea:#8277b1">原版</button>
+      <button data-look="auto" style="--sky:#fdd9af;--sea:#b6568d">随封面</button>
+      <button data-look="ice" style="--sky:#92f1f2;--sea:#264374">清冷</button>
+      <button data-look="dream" style="--sky:#ffbdd7;--sea:#6641ab">梦幻</button>
+      <button data-look="film" style="--sky:#ffb970;--sea:#722d36">复古</button>
+      <button data-look="cinema" style="--sky:#a0c2b1;--sea:#142d36">电影</button>
+    </div>
+    <input type="hidden" id="fx-look" value="plain">
+    <div class="control-row power"><label for="fx-power">效果强度</label><input class="range" id="fx-power" type="range" min="0" max="100" value="55"><output for="fx-power" id="fx-level">55%</output></div>
+    <div id="quick-blur-row" class="control-row power" hidden>
+      <label for="quick-blur" id="quick-blur-label">背景模糊</label>
+      <input class="range" id="quick-blur" type="range" min="0" max="50" value="32">
+      <output for="quick-blur" id="quick-blur-value">32 px</output>
+    </div></section>
+<details id="custom-style"><summary>更多设置</summary>
+  <div class="control-row"><label for="show-progress">显示播放进度</label><input class="switch" id="show-progress" type="checkbox" role="switch" checked></div><div class="control-row" id="classic-row"><label for="classic-layout">经典封面版式</label><select class="ratio" id="classic-layout"><option value="clean">简约</option><option value="original">原版</option></select></div><div class="worktools"><button class="pill" data-go="effects">调节特效</button><button class="pill" data-go="lyrics">歌词样式</button></div></details>
+</section>
+<section id="pane-lyrics" class="settings" hidden><h2>歌词</h2>
+  <div class="control-row"><small id="smart-status" role="status">检查歌词中…</small><button class="pill" id="smart">智能歌词</button></div><div class="worktools"><button class="pill" id="edit">歌词校准</button><button class="pill" id="lyrics-load">替换歌词</button></div>
+<div class="divider"></div>  <div class="control-row"><label for="show-translation">显示第二行歌词</label><input class="switch" id="show-translation" type="checkbox" role="switch" checked></div>
+  <div class="control-row"><label for="show-karaoke">逐字高亮歌词</label><input class="switch" id="show-karaoke" type="checkbox" role="switch" checked></div>
+  <small class="lyric-timing-hint" id="lyric-timing-hint">按句时间估算逐字进度</small>
+    <div class="control-row"><label for="lyric-font">歌词字体</label><select class="ratio" id="lyric-font"><option value="default">默认</option><option value="serif">宋体</option><option value="kai">楷体</option><option value="mono">等宽</option></select></div>    <div class="control-row"><label for="lyric-color">歌词高亮</label><input type="color" id="lyric-color" value="#fff3d2"></div>    <div class="control-row"><label for="lyric-motion">歌词入场动画</label><select class="ratio" id="lyric-motion"><option value="none">无</option><option value="fade">淡入</option><option value="lift">上浮</option><option value="spring">弹性浮动</option><option value="blur">模糊淡入</option><option value="glow">逐字辉光</option></select></div><div id="lyric-list"></div>
+</section>
+<section id="pane-background" class="settings" hidden><h2>画面背景</h2>
+  <div id="background-framing">
+    <details id="framing-panel">
+      <summary>背景构图 <small id="framing-status"></small></summary>
+      <div class="frame-fit" role="group" aria-label="填充方式">
+        <button data-fit="cover">铺满画面</button><button data-fit="contain">完整显示</button><button data-fit="blur">模糊填充</button>
+      </div>
+      <div id="frame-base-row" class="control-row"><label for="frame-base">留白底色</label><input type="color" id="frame-base" value="#27213b"></div>
+      <div id="frame-ranges"></div>
+      <div id="frame-motion-row" class="control-row"><label for="frame-motion">画面运动</label>
+        <select id="frame-motion" class="ratio"><option value="auto">跟随素材</option><option value="still">静止</option><option value="in">缓慢推进</option><option value="out">缓慢拉远</option><option value="breathe">呼吸缩放</option><option value="beat">跟随节奏</option></select>
+      </div>
+      <div id="frame-power-row"></div>
+      <div class="frame-foot"><small>预览区拖动位置，滚轮缩放<br>双击恢复当前画幅</small><button id="frame-reset" class="pill">重置</button></div>
+    </details>
   </div>
   <div id="background-settings">
   <div class="control-row"><label for="background-mode">画面背景</label>
@@ -302,47 +411,37 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
   <div id="dim-settings">
   <div class="control-row"><label for="dark">背景暗化</label><output id="dark-value" for="dark">45%</output></div><input class="range effect-range" id="dark" type="range" min="0" max="100" value="45" style="--fill:45%">
   </div>
-  <div class="control-row"><label for="show-translation">显示第二行歌词</label><input class="switch" id="show-translation" type="checkbox" role="switch" checked></div>
-  <div class="control-row"><label for="show-karaoke">逐字高亮歌词</label><input class="switch" id="show-karaoke" type="checkbox" role="switch" checked></div>
-  <small class="lyric-timing-hint" id="lyric-timing-hint">按句时间估算逐字进度</small>
-  <div class="control-row"><label for="show-wave">显示音频波形</label><input class="switch" id="show-wave" type="checkbox" role="switch" checked></div>
-  <div class="control-row"><label for="show-progress">显示播放进度</label><input class="switch" id="show-progress" type="checkbox" role="switch" checked></div>
-</aside>
-<main class="panel main">
-  <div class="stage-head"><div class="stage-label"><i aria-hidden="true">▣</i><h2>视频预览</h2></div><div class="stage-tools"><span id="stage-resolution">1920 × 1080</span><select class="ratio" id="aspect-ratio" aria-label="画面比例"><option value="16:9">16:9 横屏</option><option value="9:16">9:16 竖屏</option><option value="4:3">4:3 横屏</option><option value="3:4">3:4 竖屏</option></select><button class="select" id="fullscreen" type="button">⛶ 全屏</button></div></div>
-  <div class="preview-shell">
-    <div class="preview" id="preview" aria-label="音乐视频画面">
-      <canvas id="ratio-preview" aria-label="当前比例的音乐视频预览" hidden></canvas>
-      <div class="video-caption"><span><i></i> NOW PLAYING</span><span>STEREO &nbsp; / &nbsp; MUSIC VIDEO</span></div>
-      <div class="video-inner">
-        <div class="album-area">
-          <div class="album"><img id="cover" src="../media/cover.jpg" alt="歌曲封面"></div>
-          <div class="album-tag"><span id="album-artist">NEON RADIO</span><span class="sparkle" aria-hidden="true">✧</span></div>
-        </div>
-        <div class="video-content">
-          <div class="music-label">♫ &nbsp; MELLOW SESSION</div>
-          <h1 class="track-title" id="preview-title">夏の余韻</h1>
-          <div class="track-trans" id="preview-subtitle">Summer Echo</div>
-          <div class="artist" id="preview-artist">NEON RADIO</div>
-          <div class="lyrics"><div class="prev-lyric" id="lyric-prev"></div><div class="lyric-ja" id="lyric-now"><span class="lyric-text" id="lyric-current-text"></span></div><div class="lyric-cn" id="lyric-translation"></div><div class="prev-lyric" id="lyric-next"></div></div>
-          <canvas class="waveform" id="wave" width="900" height="96" aria-hidden="true"></canvas>
-          <div id="preview-progress"><div class="video-progress"><span id="video-progress-fill"></span></div><div class="video-times"><span id="video-time">00:00</span><span id="video-duration">00:32</span></div></div>
-        </div>
-      </div>
+<p id="bg-help" hidden>柔雾黑胶保留柔雾配色，可在背景构图中调整封面位置。</p><button class="pill" data-go="templates">切换模板</button>
+</section>
+<section id="pane-audio" class="settings" hidden><h2>音频</h2>
+<div id="audio-summary"></div><div class="worktools"><button class="pill" id="audio-load">替换音频</button><button class="pill" id="audio-clip">智能选段</button></div><div class="divider"></div>  <div class="control-row"><label for="show-wave">显示音频波形</label><input class="switch" id="show-wave" type="checkbox" role="switch" checked></div>    <div class="control-row"><label for="fx-wave">频谱样式</label><select id="fx-wave" class="ratio"><option value="default">模板默认</option><option value="bars">渐变频柱</option><option value="dots">星点矩阵</option><option value="line">流动曲线</option><option value="mirror">镜像频谱</option></select></div><p>音量滑块仅调整试听音量，导出保留原始音量。</p>
+</section>
+<section id="pane-effects" class="settings" hidden><h2>画面特效</h2>
+<div class="section-title">氛围与节奏</div>    <div id="fx-flags">
+      <label><input type="checkbox" id="fx-theme">封面取色</label>
+      <label><input type="checkbox" id="fx-beat">节拍联动</label>
+      <label><input type="checkbox" id="fx-breathe">背景呼吸</label>
+      <label><input type="checkbox" id="fx-light">流动光影</label>
+      <label><input type="checkbox" id="fx-dust">漂浮粒子</label>
+      <label><input type="checkbox" id="fx-grain">胶片颗粒</label>
+      <label id="spin-label"><input type="checkbox" id="fx-spin">黑胶缓启停</label>
     </div>
-  </div>
-  <div class="playbar">
-    <div class="transport"><button class="icon-btn" id="previous" type="button" aria-label="上一句歌词" title="上一句歌词">⏮</button><button class="play" id="play" type="button" aria-label="播放" title="播放">▶</button><button class="icon-btn" id="next" type="button" aria-label="下一句歌词" title="下一句歌词">⏭</button></div>
-    <span class="time"><span id="time">00:00</span> <b>/ <span id="duration">00:32</span></b></span>
+    <div class="control-row"><label for="fx-in">视频开场动画</label><select id="fx-in" class="ratio"><option value="none">无</option><option value="fade">渐显</option><option value="title">歌名片头</option></select></div>
+    <div class="control-row"><label for="fx-out">视频结尾动画</label><select id="fx-out" class="ratio"><option value="none">无</option><option value="fade">淡出</option><option value="title">署名片尾</option></select></div>
+<p>片头片尾叠加在选段内，不改变时长。</p><button class="pill" data-go="templates">调整风格与强度</button>
+</section>
+<section id="pane-credit" class="settings" hidden><h2>水印与署名</h2>
+    <label for="fx-credit">创作者署名</label><input class="text-field" id="fx-credit" maxlength="36" placeholder="输入账号名或自定义水印">    <div class="control-row"><label for="fx-place">水印位置</label><select id="fx-place" class="ratio"><option value="br">右下</option><option value="bl">左下</option><option value="tr">右上</option><option value="tl">左上</option><option value="off">仅片尾</option></select></div><p>选「仅片尾」时，请在特效中开启署名片尾。</p><button class="pill" data-go="effects">设置视频片尾</button>
+</section>
+</aside>
+<section class="deck">  <div class="playbar">
+    <div class="transport"><button class="icon-btn" id="previous" type="button" aria-label="上一句歌词" title="上一句歌词"><i data-icon="previous"></i></button><button class="play" id="play" type="button" aria-label="播放" title="播放">▶</button><button class="icon-btn" id="next" type="button" aria-label="下一句歌词" title="下一句歌词"><i data-icon="next"></i></button></div>
+    <span class="time"><span id="time">00:00</span> <b>/ <span id="duration">00:32</span></b></span><small id="segment">整曲</small>
     <input class="range seek" id="seek" type="range" min="0" max="32" step="0.01" value="0" aria-label="播放进度">
-    <div class="volume"><span aria-hidden="true">♫</span><input class="range" id="volume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="音量" style="--fill:72%"></div>
-    <button class="icon-btn" id="loop" type="button" aria-label="循环播放" aria-pressed="false" title="循环播放">↻</button>
+    <div class="right-controls"><div class="volume"><i data-icon="volume"></i><input class="range" id="volume" type="range" min="0" max="1" step="0.01" value="0.72" aria-label="音量" style="--fill:72%"></div>
+    <button class="icon-btn" id="loop" type="button" aria-label="循环播放" aria-pressed="false" title="循环播放"><i data-icon="repeat"></i></button><button class="pill" id="clip">智能选段</button></div>
   </div>
-  <div class="worktools">
-<button class="pill" id="save">保存工程</button><button class="pill" id="edit">歌词校准</button>
-<button class="pill" id="clip">智能选段</button><button class="pill" id="publish">发布素材</button>
-<button class="pill" id="queueAdd">加入队列</button>
-<small id="segment">整曲</small></div>
+<div class="tracks"><div class="track-labels"><button data-go="audio"><i data-icon="audio"></i>音频</button><button data-go="lyrics"><i data-icon="lyrics"></i>歌词</button></div>
 <div class="timeline">
     <div class="timeline-head"><strong>音频与歌词时间轴</strong><span id="timeline-time">00:00.00　/　00:32.00</span></div>
     <div class="ruler" id="ruler" aria-hidden="true"></div>
@@ -353,8 +452,9 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
     </div>
     <div class="mobile-current" id="mobile-current" aria-live="polite"></div>
   </div>
-</main>
+</div></section>
 </div>
+  <p class="notice" id="notice"  role="status" hidden></p>
 <footer><strong>MELLOW / MUSIC STUDIO</strong><span id="project-caption">预览项目 · 夏の余韻　　1920 × 1080　|　30 FPS</span></footer>
 <audio id="audio" preload="metadata" src="../media/demo.wav"></audio>
 <dialog id="export-dialog" aria-labelledby="export-title">
@@ -377,27 +477,53 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 </dialog>
 <script src="demo-data.js" defer></script>
 <script src="vendor/mediabunny.js" defer></script>
-<script src="video-renderer.js" defer></script>
+<script src="visuals.js?v=frame1" defer></script>
+<script src="video-renderer.js?v=blur1" defer></script>
 <dialog id="cut">
 <h2>智能选段</h2><p>分析响度和节奏变化，优先从附近歌词的起点切入。单位为秒。</p>
-<div class="worktools"><button class="pill" data-length="15">高能 15 秒</button><button class="pill" data-length="30">高能 30 秒</button><button class="pill" data-length="60">高能 60 秒</button><button class="pill" id="whole">整曲</button></div>
+<div class="worktools"><button class="pill" data-length="15">高能 15 秒</button><button class="pill" data-length="30">高能 30 秒</button><button class="pill" data-length="60">高能 60 秒</button><button class="pill" id="chorus">副歌候选 30 秒</button><button class="pill" id="whole">整曲</button></div>
 <div class="worktools"><label>起点 <input id="from" type="number" step=".01" min="0"></label><button class="pill" id="in">用播放位置</button></div>
 <div class="worktools"><label>终点 <input id="to" type="number" step=".01" min="0"></label><button class="pill" id="out">用播放位置</button></div>
 <p id="cutHint"></p><div class="export-actions"><button class="pill" data-close>取消</button><button class="pill primary" id="applyCut">应用片段</button></div></dialog>
 <dialog id="words">
 <h2>歌词校准</h2><p>时间单位为秒。点击 ▶ 定位，播放中点「打点」录入当前时间。逐字栏用 &lt;分:秒.毫秒&gt; 放在对应字前。</p>
 <div class="worktools"><button class="pill" id="listen">播放 / 暂停</button><span id="clock"></span><button class="pill" id="early">整体 −0.1s</button><button class="pill" id="late">整体 +0.1s</button><button class="pill" id="addLine">＋ 新句</button><button class="pill" id="lrcOut">下载 LRC</button></div>
-<div id="lines"></div><p id="wordHint"></p>
+<button class="pill" id="review-repeats" hidden></button><div id="lines"></div><p id="wordHint"></p>
 <div class="export-actions"><button class="pill" data-close>取消</button><button class="pill primary" id="applyWords">应用歌词</button></div></dialog>
-<dialog id="smart-dialog">
-<h2>智能歌词</h2>
-<p id="smart-detail"></p>
-<div class="worktools"><button class="pill" id="rematch">重新匹配</button><button class="pill" id="go-catalog">授权目录</button></div>
-<p id="service"></p>
-<label><input type="checkbox" id="auto-cn"> 本标签页后续导入外语歌词时自动翻译</label>
-<p>翻译会把缺少译文的歌词文本发给 DeepSeek，可能产生费用。音频、封面和时间轴留在本机。已有译文将保留。</p>
+<dialog id="smart-dialog" aria-labelledby="smart-heading">
+<div class="smart-head"><h2 id="smart-heading">智能歌词</h2><button type="button" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="song-lookup">
+  <img id="lookup-cover" alt="">
+  <div><strong id="lookup-title"></strong><span id="lookup-artist"></span></div>
+  <span id="smart-detail" role="status"></span>
+</div>
+<button class="pill primary" id="lookup-song" type="button"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span>按歌名搜索</span></button>
+<div id="lookup-note">用歌名和歌手搜索网易云，保留已有译文和时间轴</div>
+<div id="lookup-status" role="status"></div>
+<div id="lookup-results" aria-label="网易云歌曲版本" hidden></div>
+<div id="link-hint" role="status"></div>
+<details id="smart-manual" name="smart-options">
+  <summary><svg viewBox="0 0 24 24"><path d="m9 15 6-6M10 6l2-2a5.66 5.66 0 0 1 8 8l-2 2M14 18l-2 2a5.66 5.66 0 0 1-8-8l2-2"/></svg>链接或歌曲 ID<small id="bound-id"></small></summary>
+  <div class="lyric-request">
+    <input class="text-field" id="lyric-link" aria-label="网易云歌曲链接或 ID" placeholder="粘贴单曲链接、分享文案或 ID" autocomplete="off" spellcheck="false">
+    <button class="pill" id="fetch-link" type="button">获取歌词</button>
+  </div>
+  <button id="forget-id" type="button" hidden>解除关联</button>
+</details>
+<details id="smart-match" name="smart-options">
+  <summary><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>匹配设置<small id="match-mode"></small></summary>
+  <label><input type="checkbox" id="auto-id"> 导入时按网易云歌曲 ID 自动匹配</label>
+  <div class="worktools"><button class="pill" id="rematch">重新匹配</button><button class="pill" id="go-catalog">授权目录</button></div>
+</details>
+<details id="smart-ai" name="smart-options">
+  <summary><svg viewBox="0 0 24 24"><path d="m10 4 2.5 6.5L19 13l-6.5 2.5L10 22l-2.5-6.5L1 13l6.5-2.5ZM19 2v6m-3-3h6"/></svg>AI 翻译<small id="ai-mode"></small></summary>
+  <p id="service"></p>
+  <p>缺译的歌词会发送至 DeepSeek，可能产生费用。已有译文保留。</p>
+  <label><input type="checkbox" id="auto-cn"> 本标签页后续导入外语歌词时自动翻译</label>
+  <button class="pill primary" id="translate">翻译为中文</button>
+</details>
 <p role="status" id="ai-progress"></p>
-<div class="export-actions"><button class="pill" data-close>关闭</button><button class="pill primary" id="translate">翻译为中文</button></div></dialog>
+</dialog>
 <dialog id="catalog">
 <h2>匹配歌词和封面</h2>
 <p>读取自己的授权素材目录，按歌名和歌手筛选。只请求目录地址及所选封面，歌曲保留在本机。</p>
@@ -412,11 +538,16 @@ dialog progress{width:100%;margin:0 0 14px;accent-color:#9b80dd}
 <textarea id="caption" rows="6"></textarea><canvas id="still"></canvas>
 <p>按当前播放位置和画幅生成封面。发布前请确认音乐和画面授权。</p>
 <div class="export-actions"><button class="pill" data-close>关闭</button><button class="pill primary" id="png">下载封面</button></div></dialog>
-<script src="library.js" defer></script>
+<script src="library.js?v=agent3" defer></script>
 <script src="montage.js" defer></script>
-<script src="lyrics.js" defer></script>
-<script src="assistant.js" defer></script>
-<script src="editor.js" defer></script>
-<script src="studio.js" defer></script>
+<script src="lyrics.js?v=ids1" defer></script>
+<script src="assistant.js?v=smart3" defer></script>
+<script src="editor.js?v=frame1" defer></script>
+<dialog id="resource-drawer" aria-label="音乐、项目和导出管理"><iframe id="resources" title="工作台资源"></iframe></dialog>
+<input id="desk-import" type="file" multiple hidden accept="audio/*,.flac,.lrc,.mellow,image/*">
+<script src="dock.js?v=desk1" defer></script>
+<script src="workspace.js?v=blur1" defer></script>
+<script src="framing.js?v=blur1" defer></script>
+<script src="studio.js?v=frame1" defer></script>
 </body>
 </html>

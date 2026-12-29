@@ -9,7 +9,7 @@
   const timelineCanvas = el('timeline-wave');
   const demo = {
     audio: location.protocol === 'file:' ? window.MellowDemo.audio : '../media/demo.wav',
-    cover: location.protocol === 'file:' ? window.MellowDemo.cover : '../media/cover.jpg',
+    cover: location.protocol === 'file:' ? window.MellowDemo.cover : '../media/projects/mellow-coast/cover.png',
     title: '夏の余韻 / Summer Echo',
     artist: 'NEON RADIO',
     lyrics: [
@@ -30,13 +30,17 @@
     pendingTime: 12, exportJob: null
   };
   let frameHandle = 0;
+  let scrub = null;
   let files = {}, cut = null, tools;
 
+  let noticeTimer;
   function notify(message, error = false) {
     const notice = el('notice');
     notice.textContent = message;
     notice.dataset.error = String(error);
     notice.hidden = !message;
+    clearTimeout(noticeTimer);
+    if(message)noticeTimer=setTimeout(()=>notice.hidden=true,error?10000:4200);
   }
   function titleParts() {
     const value = el('title').value.trim();
@@ -45,6 +49,7 @@
   }
   function updateInfo() {
     const {title, subtitle, artist} = titleParts();
+    el('song-crumb').textContent=title;
     el('preview-title').textContent = title;
     el('preview-subtitle').textContent = subtitle;
     el('preview-subtitle').hidden = !subtitle;
@@ -59,28 +64,34 @@
     el('export-aspect-ratio').value = ratio;
     const size = renderer.getSize(ratio);
     const canvas = el('ratio-preview');
+    preview.parentElement.style.setProperty('--ratio',size.width/size.height);
     preview.style.aspectRatio = size.width + ' / ' + size.height;
     preview.style.setProperty('--preview-ratio',size.width / size.height);
     preview.parentElement.dataset.ratio = ratio;
     const mode = el('background-mode').value;
     const template = el('template').value;
+    document.querySelectorAll('[data-template]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.template===template)));
     const vinyl = template === 'vinyl';
     const mist = vinyl && el('vinyl-style').value === 'mist';
     el('poster-settings').hidden = template !== 'poster';
     el('loop-settings').hidden = template !== 'loop';
     el('clear-visual-row').hidden = !(template === 'poster' && poster || template === 'loop' && (wallpaper || files.slide0));
-    el('dim-settings').hidden = mist;
+    el('bg-help').hidden=!mist;
+
     if (template !== 'loop') wallpaper?.video.pause();
+    el('classic-row').hidden=template!=='classic';
     el('vinyl-row').hidden = !vinyl;
     el('background-settings').hidden = mist || template === 'loop';
     el('color-row').hidden = mode !== 'solid';
     el('image-row').hidden = mode !== 'image';
-    el('blur-row').hidden = mode === 'solid';
-    canvas.hidden = !cut && ratio === '16:9' && el('template').value === 'classic' && mode === 'auto';
+    el('blur-row').hidden = true;
+    el('dim-settings').hidden = mist || template==='loop' || mode!=='solid';
+    MellowFraming.sync();
+    canvas.hidden = !MellowFX.update() && !MellowFraming.current() && el('classic-layout').value==='original' && el('lyric-font').value==='default' && el('lyric-color').value==='#fff3d2' && el('lyric-motion').value==='none' && !cut && ratio === '16:9' && el('template').value === 'classic' && mode === 'auto';
     preview.dataset.layout = canvas.hidden ? 'landscape' : 'canvas';
     if (!canvas.hidden) {
-      canvas.width = size.width;
-      canvas.height = size.height;
+      if(canvas.width!==size.width)canvas.width=size.width;
+      if(canvas.height!==size.height)canvas.height=size.height;
     }
     el('stage-resolution').textContent = size.width + ' × ' + size.height;
     updateInfo();
@@ -215,6 +226,7 @@
     const canvas = el('ratio-preview');
     if (canvas.hidden) return;
     const project = exportProject(time);
+    if(project.template==='vinyl'&&project.fx.spin)project.spinOffset=spinOffset;
     if (project.template === 'loop' && wallpaper) {
       const video = wallpaper.video;
       const target = Math.max(0,time - (cut?.start || 0)) % video.duration;
@@ -234,7 +246,7 @@
     const buffer = state.buffer;
     if (!buffer) return;
     const channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i));
-    const count = 190, step = Math.max(1, Math.ceil(buffer.length / count));
+    const count = 440, step = Math.max(1, Math.ceil(buffer.length / count));
     const values = [];
     for (let i = 0; i < count; i++) {
       const start = i * step, end = Math.min(buffer.length, start + step);
@@ -244,7 +256,7 @@
       }
       values.push(total ? Math.max(.04, Math.min(.98, Math.sqrt(sum / total) * 3.5)) : .04);
     }
-    renderer.drawWave(ctx, values, 4, 3, timelineCanvas.width - 8, timelineCanvas.height - 6, ['#a69bdb','#9b8bcd','#9b8bcd']);
+    renderer.drawWave(ctx, values, 4, 3, timelineCanvas.width - 8, timelineCanvas.height - 6, ['#9875ff','#7548ea','#9167fc']);
   }
   function rebuildTimeline() {
     const ruler = el('ruler');
@@ -274,7 +286,7 @@
     sync();
   }
   function sync() {
-    const time = safeTime();
+    const time = scrub?.time ?? safeTime();
     const duration = state.duration;
     const percent = duration ? Math.min(100, time / duration * 100) : 0;
     const label = renderer.timeLabel(time), total = renderer.timeLabel(duration);
@@ -306,6 +318,23 @@
     try { audio.currentTime = time; } catch { state.pendingTime = time; }
     sync();
   }
+  let spinOffset=0,spinHandle=0;
+  function easeDisc(){
+    cancelAnimationFrame(spinHandle);
+    if(el('template').value!=='vinyl'||!el('fx-spin').checked){spinOffset=0;return}
+    const start=performance.now(),from=spinOffset,stopping=audio.paused;
+    if(!stopping&&!spinOffset&&safeTime()-(cut?.start||0)<.1)return;
+    const step=now=>{
+      const x=Math.min(1,(now-start)/500);
+      spinOffset=stopping?from+.25*(2*x-x*x):from*(1-x*x*(3-2*x))-.5*x*(1-x)**2;
+      if(stopping)sync();
+      if(x<1)spinHandle=requestAnimationFrame(step);
+    };
+    spinHandle=requestAnimationFrame(step);
+  }
+  audio.addEventListener('play',easeDisc);
+  audio.addEventListener('pause',easeDisc);
+  audio.addEventListener('seeking',()=>{cancelAnimationFrame(spinHandle);spinOffset=0});
   function updatePlaybackButton() {
     const button = el('play');
     const text = audio.paused ? '播放' : '暂停';
@@ -355,7 +384,11 @@
     el(input).addEventListener('change', async event => {
       const file = event.target.files?.[0];
       event.target.value = '';
-      if (file) { await action(file); tools?.dirty(); }
+      if(file){
+        await action(file);
+        tools?.dirty();
+        el(input).dispatchEvent(new Event('material-updated'));
+      }
     });
   }
   function probeAudio(url) {
@@ -381,27 +414,32 @@
   }
   async function importAudio(file) {
     const attempt = ++state.audioImportVersion;
-    const url = URL.createObjectURL(file);
+    let url;
     try {
+      const source = file;
+      url = URL.createObjectURL(source);
       const duration = await probeAudio(url);
-      if (attempt !== state.audioImportVersion) { URL.revokeObjectURL(url); return; }
+      if (attempt !== state.audioImportVersion) { URL.revokeObjectURL(url); return null; }
       const version = ++state.audioVersion;
       audio.pause();
       if (state.audioObjectUrl) URL.revokeObjectURL(state.audioObjectUrl);
-      files.audio = file;
+      state.songId='';state.checkedId='';state.lyricNotice='';
+      files.audio = source;
       state.audioObjectUrl = url; state.audioUrl = url;
       state.pendingTime = 0;
       audio.src = url;
       audio.load();
       applyDuration(duration);
-      el('audio-name').textContent = file.name;
+      el('audio-name').textContent = source.name;
       state.changed = true;
       notify('音频已替换，正在分析波形。');
-      const buffer = await loadBuffer(file, version);
+      const buffer = await loadBuffer(source, version);
       if (buffer && version === state.audioVersion) notify('音频和波形已就绪。');
+      return {file:source};
     } catch (error) {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       if (attempt === state.audioImportVersion) notify(error.message, true);
+      return null;
     }
   }
   async function importCover(file) {
@@ -464,7 +502,7 @@
     if (kind === 'loop') {
       releaseVideo(wallpaper?.video);
       wallpaper = null;
-      el('loop-name').textContent = '封面缓慢推拉';
+      el('loop-name').textContent = '封面动画';
     } else {
       poster = null;
       el('poster-name').textContent = '使用歌曲封面';
@@ -541,6 +579,8 @@
       if (version !== state.lyricVersion) return;
       delete files.lrc;
       state.lyrics = result.lyrics;
+      state.songId=state.songId||result.metadata.songId;
+      state.checkedId='';
       updateLyricTimingHint();
       if (result.metadata.ti) el('title').value = result.metadata.ti;
       if (result.metadata.ar) el('artist').value = result.metadata.ar;
@@ -555,7 +595,7 @@
       if (version === state.lyricVersion) notify(error.message || '无法读取该歌词文件。', true);
     }
   }
-  function reset({confirmReset = true} = {}) {
+  function reset({confirmReset = true,legacyCover=false} = {}) {
     if (confirmReset && state.changed && !confirm('重新加载演示项目？当前编辑内容将被替换。')) return;
     files = {}; cut = null;
     state.audioVersion++; state.audioImportVersion++; state.coverVersion++; state.lyricVersion++;
@@ -573,6 +613,9 @@
     el('title').value = demo.title; el('artist').value = demo.artist;
     el('export-fps').value = '30';
     el('aspect-ratio').value = '16:9';
+    MellowFX.reset();
+    el('lyric-font').value='default';el('lyric-color').value='#fff3d2';el('lyric-motion').value='none';
+    el('classic-layout').value='clean';
     el('template').value = 'classic';
     el('vinyl-style').value = 'plain';
     versions.background++;
@@ -584,12 +627,17 @@
     el('background-mode').value = 'auto';
     el('background-color').value = '#a487b1';
     el('background-name').textContent = '暂用封面';
+    el('framing').value='{}';
     el('blur').value = 32; el('dark').value = 45;
     for (const id of ['show-translation','show-karaoke','show-wave','show-progress']) el(id).checked = true;
     el('audio-name').textContent = 'Summer Echo.wav';
-    el('cover-name').textContent = 'cover.jpg'; el('cover-details').textContent = '图片 · 960 × 960';
+    el('cover-name').textContent = 'cover.png'; el('cover-details').textContent = '示例封面';
     el('lyric-name').textContent = 'Summer Echo.lrc'; el('lyric-details').textContent = '双语歌词 · 8 句';
-    setCover(demo.cover);
+    if(legacyCover&&location.protocol!=='file:'){
+      state.coverUrl='../media/cover.jpg';
+      el('cover-name').textContent='cover.jpg';
+    }
+    setCover(state.coverUrl);
     updateAspect(); updateEffects(); applyDuration(32);
     state.changed = false;
     notify('');
@@ -612,7 +660,7 @@
       const response = await fetch(new URL('project.json', base));
       if (!response.ok) throw new Error('未找到这个项目。');
       const manifest = await response.json();
-      const files = await Promise.all(['audio', 'cover', 'lyrics'].map(async key => {
+      const [audioFile, coverFile, lyricFile] = await Promise.all(['audio', 'cover', 'lyrics'].map(async key => {
         const name = manifest[key];
         if (typeof name !== 'string' || !name || /[\\/]/.test(name) || name === '..') {
           throw new Error('项目素材名称无效。');
@@ -623,11 +671,11 @@
         return new File([blob], name, {type: blob.type});
       }));
       if (state.changed) return;
-      await importAudio(files[0]);
-      if (el('audio-name').textContent !== files[0].name) throw new Error('项目音频无法打开。');
-      await importCover(files[1]);
-      await importLyrics(files[2]);
-      if (el('cover-name').textContent !== files[1].name || el('lyric-name').textContent !== files[2].name) {
+      const imported = await importAudio(audioFile);
+      if (!imported || files.audio !== imported.file) throw new Error('项目音频无法打开。');
+      await importCover(coverFile);
+      await importLyrics(lyricFile);
+      if (el('cover-name').textContent !== coverFile.name || el('lyric-name').textContent !== lyricFile.name) {
         throw new Error('部分项目素材无法打开。');
       }
       seek(state.lyrics[0]?.time || 0);
@@ -644,8 +692,12 @@
     return window.Mediabunny && window.VideoEncoder && window.AudioEncoder ? {extension:'mp4'} : null;
   }
   function exportProject(time) {
-    return {...titleParts(), slide:tools?.slideAt(time), template:el('template').value, cover, blur:Number(el('blur').value), dark:Number(el('dark').value),
-      vinylStyle:el('vinyl-style').value,
+    const line=state.lyrics[lyricIndex(time)];
+    const framing=MellowFraming.current();
+    const fx=MellowFX.settings(cover,state.buffer,time,framing?.motion==='beat'&&el('template').value==='loop');
+    return {...titleParts(),framing,fx,lyricStyle:{font:el('lyric-font').value,color:fx.color,
+      motion:el('lyric-motion').value,phase:line?Math.max(0,Math.min(1,(time-line.time)/(el('lyric-motion').value==='spring'?.55:.32))):1}, slide:tools?.slideAt(time), template:el('template').value, cover, blur:Number(el('blur').value), dark:Number(el('dark').value),
+      classicLayout:el('classic-layout').value,vinylStyle:el('vinyl-style').value,
       poster, credits:el('credits').value.trim(), series:el('series').value.trim(),
       backgroundMode:el('background-mode').value, backgroundColor:el('background-color').value, backgroundImage,
       showTranslation:el('show-translation').checked, showWave:el('show-wave').checked,
@@ -662,7 +714,9 @@
   function updateExportDescription(format) {
     const ratio = el('aspect-ratio').value;
     const size = renderer.getSize(ratio);
-    el('export-description').textContent = '将当前画面与' + (cut ? el('segment').textContent : '整首音频') + '合成为 ' + size.width + ' × ' + size.height + '（' + ratio + '）、' + el('export-fps').value + ' FPS 的 ' + format.extension.toUpperCase() + '。按固定时间轴逐帧编码，耗时取决于设备性能。';
+    const seconds=cut?cut.end-cut.start:state.duration;
+    const budget=seconds*((Number(el('export-fps').value)===60?12000000:7000000)+192000)/8388608;
+    el('export-description').textContent = '将当前画面与' + (cut ? el('segment').textContent : '整首音频') + '合成为 ' + size.width + ' × ' + size.height + '（' + ratio + '）、' + el('export-fps').value + ' FPS 的 ' + format.extension.toUpperCase() + '。按目标码率估算约 '+budget.toFixed(1)+' MB，实际大小取决于画面。';
   }
   function showExport() {
     if (state.exportJob) { notify('上一项导出正在结束，请稍后再试。'); return; }
@@ -728,14 +782,14 @@
         target
       });
       job.output = output;
-      let encodedFrames = 0;
+      let encodedFrames = 0, encodedBytes = 0;
       const videoSource = new CanvasSource(canvas, {
         codec:'avc',
         bitrate:fps === 60 ? 12000000 : 7000000,
         fullCodecString:fps === 60 ? 'avc1.42002a' : 'avc1.420028',
         latencyMode:'quality',
         keyFrameInterval:2,
-        onEncodedPacket:() => {encodedFrames++;}
+        onEncodedPacket:packet => {encodedFrames++;encodedBytes+=packet.data.byteLength;}
       });
       output.addVideoTrack(videoSource, {frameRate:fps});
       const audioSource = new AudioBufferSource({
@@ -749,6 +803,7 @@
       el('export-description').textContent = '正在编码完整音轨…';
       await audioSource.add(buffer);
       audioSource.close();
+      const encodeStart=performance.now();
       for (let frame = 0; frame < frameCount; frame++) {
         if (job.cancelled) return;
         const time = frame / fps;
@@ -764,6 +819,12 @@
         if (frame % 8 === 0 || frame === frameCount - 1) {
           el('export-progress').value = (frame + 1) / frameCount;
           el('export-description').textContent = '逐帧编码 ' + (frame + 1) + ' / ' + frameCount + ' 帧 · ' + renderer.timeLabel(time) + ' / ' + renderer.timeLabel(duration);
+          const elapsed=(performance.now()-encodeStart)/1000;
+          if(elapsed>.5&&encodedFrames>0){
+            const rate=encodedFrames/elapsed;
+            const mb=(encodedBytes*frameCount/encodedFrames+duration*24000)/1048576;
+            el('export-description').textContent+=' · '+rate.toFixed(1)+' 帧/秒 · 剩余约 '+renderer.timeLabel(Math.ceil((frameCount-encodedFrames)/rate))+' · 预计 '+mb.toFixed(1)+' MB';
+          }
           if (queued) task(el('export-description').textContent);
           if (globalThis.scheduler?.yield) await scheduler.yield();
           else await new Promise(resolve => setTimeout(resolve, 0));
@@ -816,18 +877,23 @@
   }
 
   filePicker('choose-audio', 'file-audio', async file => {
-    await importAudio(file);
-    if (files.audio !== file) return;
+    const imported = await importAudio(file);
+    if (!imported || files.audio !== imported.file) return;
     cut = null;
     tools.segment();
     tools.retime();
-    const tags = await Library.metadata(file).catch(()=>null);
-    if (files.audio !== file) return;
+
+    const tags = await Library.metadata(imported.file).catch(()=>null);
+    if (files.audio !== imported.file) return;
+    state.songId=SmartLyrics.savedId(imported.file)||tags?.songId||SmartLyrics.detectId(file.name);
     if (tags) {
-      el('title').value = tags.title;
-      el('artist').value = tags.artist;
-      tools.album = tags.album;
-      if (tags.cover || !files.cover || files.cover.name === "自动封面.jpg") await importCover(tags.cover || await Library.sleeve(tags.title,tags.artist));
+      const title = tags?.title || el('title').value;
+      const artist = tags?.artist || el('artist').value;
+      el('title').value = title;
+      el('artist').value = artist;
+      tools.album = tags?.album || '';
+      const cover = tags?.cover;
+      if (cover || !files.cover || files.cover.name === "自动封面.jpg") await importCover(cover || await Library.sleeve(title,artist));
     }
     if(!state.lyrics.length||el('lyric-name').textContent==='Summer Echo.lrc'||confirm('替换歌曲时，是否清除当前歌词并自动匹配新歌？取消可保留当前歌词。')){
       delete files.lrc;
@@ -865,10 +931,55 @@
     const index = lyricIndex(safeTime());
     seek(Math.min(state.duration, state.lyrics[index + 1]?.time ?? state.duration));
   });
-  timelineCanvas.addEventListener('click', event => {
-    const bounds = timelineCanvas.getBoundingClientRect();
-    seek((event.clientX - bounds.left) / bounds.width * state.duration);
+  // Preview without seeking the decoder or saving the project on every pointer move.
+  const timeline = timelineCanvas.closest('.timeline');
+  const head = el('playhead');
+  function scrubTime(x) {
+    const box = timelineCanvas.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (x - box.left - scrub.offset) / box.width)) * state.duration;
+  }
+  timeline.addEventListener('pointerdown', event => {
+    if (scrub || !event.isPrimary || event.button !== 0 || !state.duration ||
+        !event.target.closest('.timeline-track,#ruler')) return;
+    event.preventDefault();
+    timeline.setPointerCapture(event.pointerId);
+    const marker = event.target.closest('#markers button');
+    const delta = event.clientX - head.getBoundingClientRect().left;
+    const offset = event.target === head || (marker && Math.abs(delta) <= 10) ? delta : 0;
+    scrub = {id:event.pointerId, offset, resume:!audio.paused, version:state.audioVersion,
+      marker, startX:event.clientX, moved:false};
+    scrub.time = marker ? safeTime() : scrubTime(event.clientX);
+    audio.pause();
+    timeline.classList.add('scrubbing');
+    sync();
   });
+  timeline.addEventListener('pointermove', event => {
+    if (event.pointerId !== scrub?.id) return;
+    if (scrub.marker && !scrub.moved && Math.abs(event.clientX - scrub.startX) < 4) return;
+    scrub.moved = true;
+    scrub.time = scrubTime(event.clientX);
+    if (!scrub.frame) scrub.frame = requestAnimationFrame(() => {
+      scrub.frame = 0;
+      sync();
+    });
+  });
+  function finishScrub(event) {
+    if (!scrub || (event.pointerId != null && event.pointerId !== scrub.id)) return;
+    const {resume, version, frame, marker, moved, startX} = scrub;
+    // Capture routes pointer clicks to the timeline. Keep keyboard clicks on the buttons.
+    const tap = marker && !moved && Math.abs(event.clientX - startX) < 4;
+    const target = event.type === 'pointerup' ? scrubTime(event.clientX) : null;
+    cancelAnimationFrame(frame);
+    scrub = null;
+    timeline.classList.remove('scrubbing');
+    if (version !== state.audioVersion) { sync(); return; }
+    if (target !== null && tap) marker.click();
+    else if (target !== null) seek(target);
+    else sync();
+    if (resume && audio.paused && (target === null || target < state.duration)) togglePlay();
+  }
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) timeline.addEventListener(type,finishScrub);
+  window.addEventListener('blur',finishScrub);
   el('volume').addEventListener('input', event => {audio.volume = Number(event.target.value); rangePaint(event.target);});
   el('loop').addEventListener('click', () => { audio.loop = !audio.loop; el('loop').setAttribute('aria-pressed',String(audio.loop)); });
   el('fullscreen').addEventListener('click', async () => {
@@ -880,7 +991,9 @@
   el('reset').addEventListener('click', () => tools.leave('./?demo=1'));
   el('export-aspect-ratio').replaceChildren(...Array.from(el('aspect-ratio').options, option => option.cloneNode(true)));
   el('aspect-ratio').addEventListener('change', () => {state.changed = true; updateAspect();});
-  for (const id of ['template', 'vinyl-style']) {
+  el('lyric-color').addEventListener('input',()=>{el('fx-theme').checked=false});
+  for(const id of ['lyric-font','lyric-motion','lyric-color'])el(id).addEventListener('input',updateAspect);
+  for (const id of ['template', 'vinyl-style','classic-layout']) {
     el(id).addEventListener('change', () => {state.changed = true; updateAspect();});
   }
   el('export').addEventListener('click', showExport);
@@ -909,7 +1022,9 @@
     }
   });
   audio.addEventListener('error', () => notify('无法读取当前音频，请替换为可播放的音乐文件。', true));
-  cover.addEventListener('load', sync);
+  MellowFraming.init(()=>{state.changed=true;updateAspect()});
+  MellowFX.init(()=>{state.changed=true;updateEffects();updateAspect()});
+  cover.addEventListener('load',()=>{MellowFX.sample(cover);sync()});
   for (const event of ['play','pause','ended']) audio.addEventListener(event, updatePlaybackButton);
   for (const event of ['timeupdate','seeked']) audio.addEventListener(event, sync);
   reset({confirmReset:false});
@@ -919,9 +1034,16 @@
     if (params.get('style') === 'mist') el('vinyl-style').value = 'mist';
     updateAspect();
   }
+  if(!params.has('id')&&!params.has('engine')&&params.has('look')){
+    const tile=[...document.querySelectorAll('[data-look]')].find(b=>b.dataset.look===params.get('look'));
+    tile?.click();
+  }
   tools = window.createEditor({el,state,params,reset,loadLinkedProject,importAudio,importCover,importLyrics,importImage,importWallpaper,clearVisual,
     seek,safeTime,togglePlay,updateAspect,updateEffects,rebuildTimeline,clockLabel,parseLrc,notify,titleParts,exportProject,waveformAt,startExport,cancelExport,
     get files(){return files}, get cut(){return cut}, set cut(value){cut=value}, get video(){return wallpaper?.video}});
-  tools.init();
+  tools.init().then(()=>{
+    if(!params.has('engine'))window.mountWorkspace({state,params,exportProject,safeTime,seek,tools,
+      refresh(){state.changed=true;updateEffects();updateAspect();tools.dirty()}});
+  });
 })();
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MELLOW 音乐视频导演"
+  short_description: "分析本地音乐动态，比较封面和歌词排版，导出视频与工程并检查成片"
+  default_prompt: "用 $mellow 为这首本地歌曲试做三种竖屏方案，选出最合适的一版并导出检查。"

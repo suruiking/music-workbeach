@@ -8,13 +8,17 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as profile:
     browser=launch()
     p=browser.new_page()
     p.goto(base+'one/')
+    p.click('#nav-files')
     p.fill('#title','First')
     p.click('#save')
     p.wait_for_function("location.search.includes('id=')")
     first=p.url
     p.goto(base+'one/')
+    p.click('#nav-files')
     p.fill('#title','Second')
-    p.select_option('#template','poster')
+    p.click('#nav-templates')
+    p.click('#builtin')
+    p.click('[data-template="poster"]')
     p.wait_for_function("location.search.includes('id=')")
     second=p.url
     browser.close()
@@ -25,6 +29,7 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as profile:
         p.wait_for_function("document.querySelector('#saved').textContent.includes('恢复')")
         assert p.input_value('#title')==title
     p.goto(base)
+    p.wait_for_selector("#cards canvas")
     p.evaluate("""async()=>{
         const [a,b]=await Library.run('projects','getAll');
         a.files.audio=new File(['bad'],'invalid.wav',{type:'audio/wav'});
@@ -34,10 +39,13 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as profile:
         await Library.enqueue(b,['16:9'],24);
     }""")
     p.goto(base+'#queue')
+    p.wait_for_selector('#resource-drawer[open]')
     p.reload()
-    p.click('#run')
-    p.wait_for_selector('#jobs .primary')
-    assert '失败' in p.inner_text('#jobs')
-    assert '已完成' in p.inner_text('#jobs')
+    p.wait_for_selector('#resource-drawer[open]')
+    panel=p.query_selector('#resources').content_frame()
+    panel.click('#run')
+    panel.wait_for_selector('#jobs .primary')
+    assert '失败' in panel.inner_text('#jobs')
+    assert '已完成' in panel.inner_text('#jobs')
     browser.close()
     print('passed')

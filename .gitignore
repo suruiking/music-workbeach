@@ -11,3 +11,13 @@
 /catalog.json
 
 !/media/catalog.json
+
+!/media/projects/
+/media/projects/*
+!/media/projects/mellow-coast/
+/media/projects/mellow-coast/*
+!/media/projects/mellow-coast/cover.png
+
+/.venv-agent/
+/exports/
+__pycache__/

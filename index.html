@@ -1,21 +1,49 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MELLOW · 音乐视频工作台</title><link rel="stylesheet" href="home.css"><link rel="icon" href="data:,"></head>
+<script>
+if(window===top){
+  const url=new URL('one/?new=1',location.href);
+  if(['#library','#queue','#music','#settings'].includes(location.hash))url.hash=location.hash;
+  location.replace(url);
+}
+</script><title>MELLOW · 音乐视频工作台</title><link rel="stylesheet" href="home.css?v=desk1"><link rel="icon" href="data:,"></head>
 <body>
-<header><nav><a class="logo" href="./"><i></i>MELLOW</a><a href="#studio">创作台</a><a href="#library">音乐项目库</a><a href="#queue">导出队列 <b id="count"></b></a><small id="storage">本机存储</small></nav></header>
+<header><nav aria-label="工作台资源">
+<a href="#music">本地音乐</a><a href="#library">项目库</a><a href="#queue">导出队列 <b id="count"></b></a><a href="#settings">设置</a>
+<small id="storage"></small><button id="close-panel" aria-label="关闭面板">×</button></nav></header>
 <main>
-<section id="studio">
-<div id="drop">
-<div class="disc"><i>mellow</i></div>
-<h1>把音乐，剪成画面。</h1>
-<p>拖入歌曲、同名歌词和封面，可一次制作多首。</p>
-<div class="bar"><button class="primary" id="add">＋ 导入歌曲</button><a class="button" id="demo" href="one/?template=classic">▷  体验示例</a></div>
-<small>MP3 / WAV / FLAC / M4A · LRC · JPG / PNG · Mellow 工程</small>
-</div>
-<div class="bar"><h2>选择成片模板</h2><small>导入时自动套用</small></div>
-<div id="strip"></div>
+<section id="studio" hidden>
+
+<section id="local-music" hidden aria-label="本地音乐">
+<div class="bar"><h2>本地音乐</h2><button id="add" class="primary">＋ 导入歌曲</button><small id="folder-name"></small>
+<button id="scan-folder" type="button">重新扫描</button>
+<button id="choose-folder" type="button">手动设置目录</button>
+<button id="forget-folder" type="button" hidden>改用自动扫描</button></div>
+<small id="folder-status" role="status">点击「本地音乐」后自动查找网易云音乐下载目录；找不到时可手动设置目录。只读扫描，选择歌曲后才创建工程。</small>
+<div class="bar" id="music-tools">
+<input id="music-query" type="search" placeholder="搜索歌名、歌手、专辑或 ID" aria-label="搜索本地音乐">
+<select id="music-sort" aria-label="本地音乐排序"><option>最近下载</option><option>按歌名</option><option>按时长</option><option>按歌手</option></select>
+<label title="同一目录下名称相同的 MP3 和 NCM 合并展示，优先使用 MP3"><input type="checkbox" id="music-group" checked> 合并同名格式</label>
+<label><input type="checkbox" id="music-all"> 全选搜索结果</label>
+<small id="music-count" aria-live="polite"></small>
+<button id="music-import" disabled>批量导入</button><button id="music-batch" class="primary" disabled>批量成片</button></div>
+<div id="track-table" role="table" aria-label="本地歌曲">
+<div class="track-head" role="row"><span role="columnheader" aria-label="选择"></span><span role="columnheader">歌曲</span><span role="columnheader">歌手</span><span role="columnheader">时长</span><span role="columnheader">歌词</span><span role="columnheader">封面</span><span role="columnheader">状态</span></div>
+<div id="local-tracks" role="rowgroup"></div></div>
+<p id="music-empty" hidden>没有匹配的歌曲，试试其他歌名或歌手。</p>
 </section>
-<section id="library">
+</section>
+<section id="preferences" hidden>
+<h2>工作台设置</h2>
+<label>默认创作模式<select id="default-mode"><option value="quick">快速创作</option><option value="pro">专业创作</option></select></label>
+<label>新建作品画幅<select id="default-ratio"><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option></select></label>
+<label>本地音乐目录<a href="#music">打开音乐库管理目录 →</a></label>
+<label>Agent 本机备份<input type="checkbox" id="agent-backup"></label>
+<p>本机工作台默认自动备份已有工程、新导入和后续保存的工程（含素材）到 exports/agent-library，供 MCP 和 CLI 使用。每个工程最多 512 MB。关闭或删除项目后，磁盘备份仍保留。</p>
+<button id="agent-retry" hidden>重新备份全部工程</button> <small id="agent-state" role="status"></small>
+<p>设置自动保存在当前浏览器，不改变已有工程的画幅。</p>
+</section>
+<section id="library" hidden>
 <div class="bar"><h2>音乐项目库</h2><button id="more">＋ 导入</button><input id="search" type="search" placeholder="搜索歌曲、歌手或专辑"><select id="sort" aria-label="项目排序"><option>最近编辑</option><option>按名称</option><option>按时长</option></select></div>
 <div class="bar tools"><label><input type="checkbox" id="all"> 全选</label><button id="batch">批量成片</button><small id="selection"></small></div>
 <div id="projects"></div>
@@ -28,13 +56,21 @@
 <p role="status" id="message" hidden></p>
 <footer>素材和工程仅保存在当前浏览器。清理站点数据前，请下载工程备份。</footer>
 </main>
+<dialog id="link-project">
+<h2>关联本机工程</h2><p id="link-file"></p>
+<label>使用工程的封面、歌手、时长及歌词 <select id="link-target"></select></label>
+<p>仅记录本机关联。继续编辑和批量成片将使用所选工程的素材。</p>
+<div class="bar"><button id="link-cancel">取消</button><button id="link-save" class="primary">保存关联</button></div></dialog>
 <dialog id="setup"><h2>批量成片</h2><p id="summary"></p>
 <label>统一模板 <select id="preset"><option value="">保留各项目模板</option></select></label>
+<label>视觉风格 <select id="batch-look"><option value="">沿用模板或工程</option><option value="plain">原版</option><option value="auto">随封面</option><option value="ice">清冷</option><option value="dream">梦幻</option><option value="film">复古</option><option value="cinema">电影</option></select></label>
 <label>帧率 <select id="fps"><option>24</option><option selected>30</option><option>60</option></select></label>
-<label>片段 <select id="autoLength"><option value="">保留工程选段</option><option value="0">整曲</option><option value="15">高能 15 秒</option><option value="30">高能 30 秒</option><option value="60">高能 60 秒</option></select></label>
+<label>片段 <select id="autoLength"><option value="">保留工程选段</option><option value="0">整曲</option><option value="15">高能 15 秒</option><option value="30">高能 30 秒</option><option value="60">高能 60 秒</option><option value="chorus">副歌候选 30 秒</option></select></label>
+<label><input id="run-now" type="checkbox"> 加入后立即开始整个队列</label>
 <fieldset id="ratios"><legend>输出画幅</legend></fieldset>
 <div class="bar"><button id="cancel">取消</button><button id="submit" class="primary">加入队列</button></div></dialog>
 <input type="file" id="files" multiple hidden accept="audio/*,.flac,.lrc,.mellow,image/*">
 <iframe id="engine" title="本机视频编码器" hidden></iframe>
-<script src="one/vendor/mediabunny.js"></script><script src="one/video-renderer.js"></script><script src="one/library.js"></script><script src="one/lyrics.js"></script><script src="home.js"></script>
+<script src="one/vendor/mediabunny.js"></script><script src="one/visuals.js?v=1"></script><script src="one/video-renderer.js?v=layout2"></script><script src="one/library.js?v=agent3"></script><script src="one/lyrics.js?v=ids1"></script><script src="home.js?v=desk2"></script>
+<script src="one/local-music.js?v=desk1"></script>
 </body></html>

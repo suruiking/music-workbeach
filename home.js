@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const {run,id,metadata,download,backup,unpack,templates,enqueue}=Library;
-let chosen=localStorage.mellowTemplate||'classic', projects=[],jobs=[],urls=[],visible=[],busy=false,stop=false,current,toast;
+let projects=[],jobs=[],urls=[],visible=[],busy=false,stop=false,current,toast;
 const selection=new Set();
 function message(text){
   $('message').hidden=false;
@@ -23,56 +23,45 @@ function button(parent,title,handler,cls){
   b.onclick=handler;
   return b;
 }
+const host=window.parent;
+const dock=()=>host.MellowDock;
 function route(){
-  const page=['#queue','#library'].includes(location.hash)?location.hash:'#studio';
-  $('queue').hidden=page!=='#queue';
-  $('studio').hidden=page!=='#studio';
-  $('library').hidden=page==='#queue';
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===page));
+  const key=location.hash.slice(1);
+  for(const [name,section] of Object.entries({music:'studio',library:'library',queue:'queue',settings:'preferences'})){
+    $(section).hidden=name!==key;
+  }
+  window.showLocalMusic(key==='music');
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===location.hash));
+  if(key==='library'||key==='music')refresh();
+  if(key==='queue')refreshJobs();
+  $('default-mode').value=localStorage.mellowMode||'quick';
+  $('default-ratio').value=localStorage.mellowRatio||'16:9';
   scrollTo(0,0);
 }
-window.onhashchange=route;
-route();
-async function previews(){
-  const cover=new Image();
-  cover.src='media/cover.jpg';
-  await cover.decode();
-  for(const [key,label] of Object.entries(templates)){
-    $('preset').add(new Option(label,key));
-    const b=button($('strip'),'',()=>select(key));
-    b.dataset.key=key;
-    const canvas=node('canvas',b);
-    canvas.width=640;canvas.height=360;
-    node('span',b,label);
-    let handle;
-    function draw(t){
-      const time=12+t/1000;
-      MellowRender.drawFrame(canvas.getContext('2d'),{cover,template:key,title:'夏の余韻',subtitle:'Summer Echo',artist:'NEON RADIO',series:'日推歌单',credits:'',blur:32,dark:45,
-        backgroundMode:'auto',vinylStyle:'plain',showWave:true,showProgress:true,showTranslation:true,
-        previous:'波の向こうに夢が光る',current:'風がそっと名前を呼ぶ',translation:'海风轻轻唤着名字',next:'この夏を忘れないで',highlight:(.35+t/4000)%1},
-        time%32,32,Array.from({length:146},(_,i)=>.05+.55*Math.pow(Math.cos(i*.08-time),8)*Math.abs(Math.sin(i*9+time))));
-    }
-    draw(0);
-    b.onmouseenter=()=>{
-      if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-      const start=performance.now();
-      function tick(t){draw(t-start);handle=requestAnimationFrame(tick)}
-      handle=requestAnimationFrame(tick);
-    };
-    b.onmouseleave=()=>{cancelAnimationFrame(handle);draw(0)};
-  }
-  select(chosen);
+function navigate(key){
+  history.replaceState(null,'','#'+key);
+  if(key!=='closed')host.history.replaceState(null,'','#'+key);
+  stopAudio();route();
 }
-function select(key){
-  localStorage.mellowTemplate=chosen=key;
-  $('demo').href='one/?template='+key;
-  for(const b of $('strip').children)b.setAttribute('aria-pressed',String(key===b.dataset.key));
+document.querySelectorAll('a[href^="#"]').forEach(a=>a.onclick=e=>{e.preventDefault();navigate(a.hash.slice(1))});
+$('default-mode').onchange=e=>dock().mode(e.target.value);
+$('default-ratio').onchange=e=>{
+  localStorage.mellowRatio=e.target.value;
+  dock().ratio(e.target.value);
+};
+$('close-panel').onclick=()=>dock().close();
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!document.querySelector('dialog[open]'))dock().close();
+});
+for(const [key,label] of Object.entries(templates))$('preset').add(new Option(label,key));
+function openProject(p){
+  if(busy)return message('正在编码，请等当前队列完成后再切换工程。');
+  return dock().open(p.id);
 }
-previews();
-function openProject(p){location.href='one/?id='+encodeURIComponent(p.id)}
 async function refresh(){
   projects=await run('projects','getAll');
   showProjects();
+  window.dispatchEvent(new Event('projects-updated'));
   const estimate=await navigator.storage?.estimate();
   if(estimate)$('storage').textContent='本机已用 '+(estimate.usage/1048576).toFixed(1)+' MB';
 }
@@ -117,7 +106,7 @@ function showProjects(){
     const img=node('img',row);
     img.alt='';
     if(p.files.cover){img.src=URL.createObjectURL(p.files.cover);urls.push(img.src)}
-    else img.src='media/cover.jpg';
+    else img.src=p.settings['classic-layout']?'media/projects/mellow-coast/cover.png':'media/cover.jpg';
     const info=node('div',row);
     node('strong',info,p.name);
     const s=p.settings;
@@ -126,11 +115,12 @@ function showProjects(){
     if(p.files.audio)button(row,'试听',e=>audition(p,e.currentTarget));
     button(row,'重命名',async()=>{
       const name=prompt('工程名称',p.name)?.trim();
-      if(name){await run('projects','put',{...p,name,updated:Date.now()});await refresh()}
+      if(name){await run('projects','put',{...p,name,updated:Date.now()});dock().rename(p.id,name);await refresh()}
     });
     button(row,'复制',async()=>{await run('projects','put',{...p,id:id(),name:p.name+' 副本',updated:Date.now()});await refresh()});
     button(row,'备份',()=>backup(p));
     button(row,'删除',async()=>{
+      if(dock().current()===p.id)return message('请先新建或切换作品，再删除当前工程。');
       if(!confirm('删除工程「'+p.name+'」？本机原文件不受影响。'))return;
       await run('projects','delete',p.id);selection.delete(p.id);await refresh();
     });
@@ -139,9 +129,21 @@ function showProjects(){
 }
 $('all').onchange=()=>{for(const p of visible)if($('all').checked)selection.add(p.id);else selection.delete(p.id);showProjects()};
 $('search').oninput=$('sort').onchange=showProjects;
-window.onpageshow=()=>{refresh();refreshJobs()};
+window.onpageshow=()=>{if(dock())route()};
 const stem=f=>f.name.replace(/\.[^.]+$/,'').normalize('NFKC').toLowerCase().trim();
-async function ingest(files){
+async function sameAudio(file,project){
+  const old=project.files.audio;
+  if(!old||file.name!==old.name||file.size!==old.size)return false;
+  const chunk=1024*1024;
+  for(let i=0;i<file.size;i+=chunk){
+    const [a,b]=await Promise.all([old,file].map(f=>f.slice(i,i+chunk).arrayBuffer()));
+    const bytes=new Uint8Array(b);
+    if(!new Uint8Array(a).every((v,j)=>v===bytes[j]))return false;
+  }
+  return true;
+}
+async function ingest(files,batch=false,fromLocal=false,catalogId){
+  const existing=(await run('projects','getAll')).sort((a,b)=>b.updated-a.updated);
   const tracks=files.filter(f=>/^audio\//.test(f.type)||/\.(mp3|wav|m4a|ogg|flac|opus|aac)$/i.test(f.name));
   const packs=files.filter(f=>/\.mellow$/i.test(f.name));
   const extras=files.filter(f=>!tracks.includes(f)&&!packs.includes(f));
@@ -158,13 +160,25 @@ async function ingest(files){
       let p;
       if(packs.includes(file))p=await unpack(file);
       else{
-        const {artist,title,album,cover,duration}=await metadata(file);
-        const files={audio:file,cover:match(file,x=>x.type.startsWith('image/'))||cover||await Library.sleeve(title,artist),lrc:match(file,x=>/\.lrc$/i.test(x.name))};
-        p={id:id(),name:title,album,duration,settings:{artist,title,template:chosen,'aspect-ratio':'16:9'},files,lyrics:[],updated:Date.now(),time:0};
+        if(!extras.length||batch||fromLocal){
+          let duplicate;
+          for(const p of existing)if(await sameAudio(file,p)){duplicate=p;break}
+          if(duplicate){saved.push(duplicate);continue}
+        }
+        const audio=file;
+        const tags=await metadata(audio);
+        const title=tags.title;
+        const artist=tags.artist;
+        const album=tags.album;
+        const duration=tags.duration||0;
+        const files={audio,cover:match(file,x=>x.type.startsWith('image/'))||tags.cover||await Library.sleeve(title,artist),lrc:match(file,x=>/\.lrc$/i.test(x.name))};
+        p={id:id(),name:title,album,duration,settings:{artist,title,'classic-layout':'clean',...dock().defaults()},files,lyrics:[],updated:Date.now(),time:0};
+        p.songId=SmartLyrics.savedId(audio)||SmartLyrics.validId(catalogId)||tags.songId||SmartLyrics.detectId(file.name);
+        if(p.songId&&SmartLyrics.autoId())message('正在匹配网易云歌词 · '+title);
         try{await SmartLyrics.prepare(p,rows)}
         catch{warnings.push(title+' 歌词未能匹配')}
         const missing=SmartLyrics.missing(p.lyrics);
-        if(missing.length&&sessionStorage.mellowCN==='yes'&&SmartLyrics.language(p.lyrics)!=='中文'){
+        if(!p.songId&&missing.length&&sessionStorage.mellowCN==='yes'&&SmartLyrics.language(p.lyrics)!=='中文'){
           try{
             message('正在翻译 '+title);
             const values=await SmartLyrics.translate(missing.map(l=>l.original));
@@ -173,14 +187,16 @@ async function ingest(files){
         }
       }
       await run('projects','put',p);
-      saved.push(p);
+      saved.push(p);existing.unshift(p);
     }catch(e){errors.push(file.name+' '+e.message)}
   }
+  await Library.waitForBackup();
+  if(batch)return {saved,errors,warnings};
   if(saved.length===1&&!errors.length&&!warnings.length&&!busy)return openProject(saved[0]);
   selection.clear();saved.forEach(p=>selection.add(p.id));
   $('search').value='';
   await refresh();
-  location.hash='library';
+  navigate('library');
   message([...errors,...warnings].join(' / ')||(saved.length?'已导入 '+saved.length+' 首，可直接批量成片。':'请一起选择音频和素材，或导入 .mellow 工程。'));
 }
 $('add').onclick=$('more').onclick=()=>$('files').click();
@@ -193,6 +209,11 @@ for(const r of ['16:9','9:16','4:3','3:4']){
   const c=node('input',label);c.type='checkbox';c.value=r;c.checked=r==='16:9';label.append(r);
 }
 $('batch').onclick=()=>{
+  const preset=$('preset'),value=preset.value;
+  preset.querySelectorAll('[value^="custom/"]').forEach(o=>o.remove());
+  for(const s of Library.styles())preset.add(new Option('我的 · '+s.name,'custom/'+s.id));
+  preset.value=value;
+  $('run-now').checked=false;
   $('summary').textContent='已选 '+selection.size+' 个项目，每种画幅生成一条 MP4。';
   $('setup').showModal();
 };
@@ -202,8 +223,9 @@ $('submit').onclick=async()=>{
   if(!ratios.length){$('summary').textContent='至少选择一种画幅';return}
   $('submit').disabled=true;
   try{
-    for(const p of projects)if(selection.has(p.id))await enqueue(p,ratios,$('fps').value,$('preset').value,$('autoLength').value);
-    location.hash='queue';
+    for(const p of projects)if(selection.has(p.id))await enqueue(p,ratios,$('fps').value,$('preset').value,$('autoLength').value,$('batch-look').value);
+    navigate('queue');
+    if($('run-now').checked&&!busy)startQueue();
   }finally{$('submit').disabled=false;$('setup').close();await refreshJobs()}
 };
 async function refreshJobs(){
@@ -215,7 +237,7 @@ async function refreshJobs(){
     const row=node('div',list,null,'row');
     const info=node('div',row);
     node('strong',info,j.name);
-    node('small',info,j.id===current?.id?'正在编码…':j.status+(j.error?' · '+j.error:'')).id='job-'+j.id;
+    node('small',info,j.id===current?.id?'正在编码…':j.status+(j.size?' · '+(j.size/1048576).toFixed(1)+' MB':'')+(j.error?' · '+j.error:'')).id='job-'+j.id;
     if(j.status==='已完成')button(row,'下载 MP4',async()=>download((await run('outputs','get',j.id)).blob,j.name),'primary');
     else if(j.id===current?.id||j.status==='等待中')button(row,'取消',async()=>{
       if(j.id===current?.id){current.cancel=true;$('engine').contentWindow?.MellowEngine?.cancel()}
@@ -251,7 +273,7 @@ async function startQueue(){
           },()=>current.cancel);
           if(current.cancel||!blob)throw Error('编码已停止');
           await run('outputs','put',{id:j.id,blob});
-          j.status='已完成';
+          j.status='已完成';j.size=blob.size;
         }catch(e){j.status=current.cancel?'已取消':'失败';j.error=current.cancel?'':e.message}
         await run('jobs','put',j);
         current=null;await refreshJobs();
@@ -262,3 +284,5 @@ async function startQueue(){
 $('run').onclick=startQueue;
 $('pause').onclick=()=>{stop=true;message('当前任务完成后暂停')};
 window.onbeforeunload=e=>{if(busy){e.preventDefault();e.returnValue=''}};
+
+window.MellowPanels={navigate,ingest:files=>ingest(structuredClone(files)),hide(){navigate('closed')},busy:()=>busy};

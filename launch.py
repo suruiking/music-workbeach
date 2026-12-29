@@ -1,16 +1,25 @@
 """Local-only Mellow preview. Run from any working directory."""
 import http.server
 import pathlib
+import shutil
+import urllib.parse
 import urllib.request
 import webbrowser
 import json
 import os
+import struct
 import sys
+import threading
 import lyrics_service
+import lyrics_link
+import local_music
+import project_store
+PROJECT_LOCK = threading.Lock()
 
 ROOT = pathlib.Path(__file__).resolve().parent
 ADDRESS = ('127.0.0.1', 53033)
 URL = 'http://%s:%d/' % ADDRESS
+MUSIC_LOCK = threading.BoundedSemaphore(1)
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -26,13 +35,126 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def music_response(self, ident):
+        resolved = local_music.file_for_id(ident)
+        if not resolved:
+            return self.json_response(404, {'error': '音频文件不存在或已被移动。'})
+        path, mime = resolved
+        try:
+            size = path.stat().st_size
+            handle = path.open('rb')
+        except OSError:
+            return self.json_response(404, {'error': '音频文件无法读取。'})
+        with handle:
+            self.send_response(200)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(size))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+            self.end_headers()
+            try:
+                shutil.copyfileobj(handle, self.wfile, 64 * 1024)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
     def do_GET(self):
-        if self.path == '/api/lyrics' and self.headers.get('Host') == URL.split('/')[2]:
+        url = urllib.parse.urlsplit(self.path)
+        if url.path in ('/api/music/file','/api/music/cover'):
+            if (self.headers.get('Host') != URL.split('/')[2]
+                    or self.headers.get('X-Mellow-Music') != '1'):
+                return self.send_error(403)
+            ident = (urllib.parse.parse_qs(url.query).get('id') or [''])[0]
+            if url.path == '/api/music/cover':
+                resolved = local_music.file_for_id(ident)
+                try:
+                    image = local_music.embedded_jpeg(resolved[0]) if resolved else None
+                except OSError:
+                    image = None
+                if not image:
+                    return self.json_response(404, {'error':'未找到内嵌封面'})
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/jpeg')
+                self.send_header('Content-Length', str(len(image)))
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+                self.end_headers()
+                self.wfile.write(image)
+                return
+            return self.music_response(ident)
+        if url.path == '/api/lyrics' and self.headers.get('Host') == URL.split('/')[2]:
             return self.json_response(200, dict(rows=lyrics_service.catalogue(),
                 configured=bool(os.environ.get('DEEPSEEK_API_KEY','').strip())))
         super().do_GET()
 
     def do_POST(self):
+        if self.path == '/api/agent/backup':
+            if (self.headers.get('Host') != URL.split('/')[2]
+                    or self.headers.get('Origin') != URL.rstrip('/')
+                    or self.headers.get('X-Mellow-Backup') != '1'
+                    or self.headers.get_content_type() != 'application/octet-stream'):
+                return self.json_response(403, {'error': '仅限本机工作台'})
+            try:
+                self.connection.settimeout(60)
+                with PROJECT_LOCK:
+                    result = project_store.save(self.rfile, int(self.headers.get('Content-Length','0')))
+                return self.json_response(200, result)
+            except (TypeError, ValueError, KeyError, RecursionError):
+                return self.json_response(400, {'error': '请检查工程格式及大小（上限 512 MB）'})
+            except OSError:
+                return self.json_response(500, {'error': '写入本地工程备份失败'})
+        if self.path == '/api/music/scan':
+            if (self.headers.get('Host') != URL.split('/')[2]
+                    or self.headers.get('Origin') != URL.rstrip('/')
+                    or self.headers.get_content_type() != 'application/json'
+                    or self.headers.get('X-Mellow-Music') != '1'):
+                return self.json_response(403, {'error': '仅允许从本机 MELLOW 页面扫描音乐目录。'})
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 4000:
+                    raise ValueError()
+                json.loads(self.rfile.read(size))
+            except (ValueError, TypeError):
+                return self.json_response(400, {'error': '扫描请求格式无效。'})
+            try:
+                with MUSIC_LOCK:
+                    result = local_music.auto_scan()
+                result['auto'] = True
+            except local_music.MusicScanError as error:
+                return self.json_response(400, {'error': str(error)})
+            except Exception as error:
+                self.log_error('Music scan failed: %r', error)
+                return self.json_response(500, {'error': '扫描本地音乐失败，请稍后重试。'})
+            return self.json_response(200, result)
+        if self.path in ('/api/lyrics/link', '/api/lyrics/search'):
+            search = self.path.endswith('/search')
+            if (self.headers.get('Host') != URL.split('/')[2]
+                    or self.headers.get('Origin') != URL.rstrip('/')
+                    or self.headers.get_content_type() != 'application/json'
+                    or self.headers.get('X-Mellow-Lyrics') != '1'):
+                return self.json_response(403, {'error': '仅允许从本机 MELLOW 页面提取歌词。'})
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 20000:
+                    raise ValueError()
+                payload = json.loads(self.rfile.read(size))
+                if search:
+                    title, artist = payload['title'], payload.get('artist','')
+                    if not isinstance(title,str) or not isinstance(artist,str):
+                        raise ValueError()
+                else:
+                    text = payload['link']
+            except (ValueError, KeyError, TypeError):
+                return self.json_response(400, {'error': '请输入歌名和歌手。' if search else '请提交有效的网易云歌曲链接。'})
+            try:
+                result = lyrics_link.search_songs(title,artist,limit=10) if search else lyrics_link.fetch(text)
+            except lyrics_link.LyricLinkError as error:
+                return self.json_response(error.status, {'error': error.message})
+            except Exception as error:
+                self.log_error('Lyric link fetch failed: %r', error)
+                return self.json_response(500, {'error': '歌词提取失败，请稍后重试。'})
+            return self.json_response(200, result)
         if (self.path != '/api/translate' or self.headers.get('Host') != URL.split('/')[2]
                 or self.headers.get('Origin') != URL.rstrip('/')
                 or self.headers.get_content_type() != 'application/json'
@@ -53,7 +175,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def send_head(self):
         path = pathlib.Path(self.translate_path(self.path)).resolve()
-        if self.headers.get('Host') != '127.0.0.1:53033' or not path.is_relative_to(ROOT):
+        if self.headers.get('Host') != URL.split('/')[2] or not path.is_relative_to(ROOT):
             self.send_error(403)
             return
         relative = path.relative_to(ROOT).as_posix()
