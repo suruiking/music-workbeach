@@ -113,7 +113,7 @@ def mellow_options()->dict:
     return Job.model_json_schema()
 
 
-async def dispatch(operation,background):
+async def dispatch(operation,background,partial=None):
     if not background:
         async with slot:
             return await operation(lambda _:None)
@@ -121,8 +121,12 @@ async def dispatch(operation,background):
         raise ValueError('已有 16 个任务，请稍后提交')
     key=uuid4().hex
     state=jobs[key]=dict(id=key,status='queued')
+    if partial:
+        state['result']=partial()
     def report(text):
         state['progress']=text
+        if partial:
+            state['result']=partial()
     async def worker():
         try:
             async with slot:
@@ -131,6 +135,8 @@ async def dispatch(operation,background):
                 state.update(status='partial' if result.get('failed') else 'done',result=result)
         except asyncio.CancelledError:
             state['status']='cancelled'
+            if partial:
+                state['result']=partial()
             raise
         except Exception as error:
             state.update(status='failed',error=str(error))
@@ -157,9 +163,13 @@ async def mellow_create_video(job:Job,background:bool=True)->dict:
 
 @server.tool()
 async def mellow_batch(items:list[Job],background:bool=True)->dict:
-    """Render multiple videos sequentially. Check each result for errors."""
+    """Render sequentially. On cancellation, result retains completed items and a remaining count."""
     if not items:raise ValueError('任务不能为空')
-    return await dispatch(lambda report:batch(items,report),background)
+    completed=[]
+    def partial():
+        return dict(results=completed.copy(),failed=sum('error' in row for row in completed),
+                    remaining=len(items)-len(completed))
+    return await dispatch(lambda report:batch(items,report,completed),background,partial)
 
 
 @server.tool()

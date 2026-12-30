@@ -50,7 +50,7 @@ if(window===top){
 </section>
 <section id="queue" hidden>
 <div class="bar"><h2>导出队列</h2><button id="run" class="primary">开始队列</button><button id="pause">本条完成后暂停</button></div>
-<p id="queueInfo">按顺序逐个编码，请保持本页打开。完成后可单独下载。</p>
+<p id="queueInfo">按顺序逐个编码，请保持本页打开。中断后可单独重试，完成后请及时下载。</p>
 <div id="jobs"></div>
 </section>
 <p role="status" id="message" hidden></p>
@@ -71,6 +71,6 @@ if(window===top){
 <div class="bar"><button id="cancel">取消</button><button id="submit" class="primary">加入队列</button></div></dialog>
 <input type="file" id="files" multiple hidden accept="audio/*,.flac,.ncm,.lrc,.mellow,image/*">
 <iframe id="engine" title="本机视频编码器" hidden></iframe>
-<script src="one/vendor/mediabunny.js"></script><script src="one/visuals.js?v=1"></script><script src="one/video-renderer.js?v=layout2"></script><script src="one/library.js?v=agent3"></script><script src="one/lyrics.js?v=ids1"></script><script src="home.js?v=desk2"></script>
+<script src="one/vendor/mediabunny.js"></script><script src="one/visuals.js?v=1"></script><script src="one/video-renderer.js?v=layout2"></script><script src="one/library.js?v=queue4"></script><script src="one/lyrics.js?v=ids1"></script><script src="home.js?v=queue4"></script>
 <script src="one/local-music.js?v=desk1"></script>
 </body></html>

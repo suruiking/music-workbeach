@@ -17,6 +17,70 @@
       tx.onabort=()=>reject(tx.error);
     });
   }
+  // The job and its cached video change in a single transaction, even across tabs.
+  async function changeJob(key, action, {revision, blob, error}={}){
+    const conn=await db;
+    return new Promise((resolve,reject)=>{
+      const tx=conn.transaction(['jobs','outputs'],'readwrite');
+      const jobs=tx.objectStore('jobs'), outputs=tx.objectStore('outputs');
+      let result=null, failure;
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(failure||tx.error||Error('无法保存队列变更，请检查本机空间'));
+      const request=jobs.get(key);
+      request.onsuccess=()=>{
+        const job=request.result;
+        if(!job || (revision!=null && revision!==(job.revision||0)))return;
+        const save=(status,reason='',size=0)=>{
+          job.revision=(job.revision||0)+1;
+          Object.assign(job,{status,error:reason,size});
+          jobs.put(job);
+          result=job;
+        };
+        switch(action){
+          case 'claim':
+            if(job.status==='等待中')save('编码中');
+            break;
+          case 'complete':
+            if(revision==null || job.status!=='编码中')break;
+            if(!blob?.size){failure=Error('未生成有效视频，请重试');tx.abort();break}
+            outputs.put({id:key,blob});
+            save('已完成','',blob.size);
+            break;
+          case 'fail':
+            if(revision!=null && job.status==='编码中')save('失败',error||'编码未完成');
+            break;
+          case 'cancel':
+            if(['等待中','编码中'].includes(job.status))save('已取消');
+            break;
+          case 'retry':
+            if(['已取消','已中断','失败'].includes(job.status))save('等待中');
+            break;
+          case 'remove':
+            if(job.status==='编码中')break;
+            jobs.delete(key);
+            outputs.delete(key);
+            result=job;
+            break;
+          case 'recover': {
+            // Only the holder of mellow-render may recover an in-progress job.
+            if(!['等待中','编码中','已完成'].includes(job.status))break;
+            if(job.status==='等待中'&&job.revision)break;
+            const cached=outputs.get(key);
+            cached.onsuccess=()=>{
+              const size=cached.result?.blob?.size;
+              if(size && job.status!=='编码中' && (!job.size||job.size===size)){
+                if(job.status!=='已完成'||job.size!==size)save('已完成','',size);
+              }else if(job.status!=='等待中'){
+                save('已中断',job.status==='已完成'?'成片缓存缺失或不完整，请重试':'上次编码未完成，请重试');
+              }
+            };
+            break;
+          }
+          default: failure=Error('无法识别的队列操作');tx.abort();
+        }
+      };
+    });
+  }
   const id=()=>crypto.randomUUID();
   const templates={classic:'经典封面',vinyl:'黑胶唱片',poster:'电影海报',loop:'动态壁纸'};
   function download(blob,name){
@@ -228,6 +292,6 @@
         name:[p.name,templates[settings.template],ratio.replace(':','x'),fps+'fps',key.slice(0,8)].join('_')+'.mp4'});
     }
   }
-  window.Library={styles,run,id,templates,metadata,ncm,sleeve,backup,unpack,download,enqueue,
+  window.Library={styles,run,changeJob,id,templates,metadata,ncm,sleeve,backup,unpack,download,enqueue,
     waitForBackup:()=>syncing};
 })();

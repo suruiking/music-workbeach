@@ -16,13 +16,18 @@ from playwright.async_api import async_playwright
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import local_music
-import ncmdump
 import project_store
 import lyrics_service
+try:
+    import ncmdump
+except ModuleNotFoundError as error:
+    if error.name != 'ncmdump':
+        raise
+    ncmdump = None
 
 ROOT = Path(__file__).resolve().parent
 AUDIO = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus'}
-SOURCE_AUDIO = AUDIO | {'.ncm'}
+SOURCE_AUDIO = AUDIO if ncmdump is None else AUDIO | {'.ncm'}
 IMAGE = {'.jpeg', '.jpg', '.png', '.webp'}
 NCM_COVER = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp'}
 ORIGIN = 'http://127.0.0.1:53033'
@@ -133,7 +138,7 @@ def search(query='', folder=None, limit=30):
             continue
         suffix=path.suffix.lower()
         supported=t['size']>0 and (suffix in AUDIO or
-                (suffix=='.ncm' and t['size']<=ncmdump.MAX_FILE_BYTES and ncm_container(path)))
+                (ncmdump is not None and suffix=='.ncm' and t['size']<=ncmdump.MAX_FILE_BYTES and ncm_container(path)))
         if not supported and 'duration' in info:
             info=dict(info)
             info['catalog_duration_unverified']=info.pop('duration')
@@ -371,15 +376,54 @@ async def offline(route):
         await route.abort()
 
 
-def publish(src,dst):
-    # The staging directory is on the destination filesystem. Never overwrite.
+def _discard_owned(dst, identity):
+    # A later export may already have replaced this path.
     try:
-        os.link(src,dst)
+        if os.path.samestat(identity, dst.stat(follow_symlinks=False)):
+            dst.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def publish(src, dst):
+    # Staging is on the destination filesystem. Never overwrite an existing file.
+    identity = src.stat()
+    try:
+        os.link(src, dst)
     except FileExistsError:
         raise
     except OSError:
-        with dst.open('xb') as target, src.open('rb') as data:
-            shutil.copyfileobj(data,target)
+        created = None
+        try:
+            with src.open('rb') as data, dst.open('xb') as target:
+                created = os.fstat(target.fileno())
+                shutil.copyfileobj(data, target)
+            return created
+        except BaseException:
+            if created is not None:
+                _discard_owned(dst, created)
+            raise
+    return identity
+
+
+def publish_outputs(pairs):
+    """Roll back this export if any companion file cannot be saved."""
+    for src, dst in pairs:
+        if not src.is_file() or not src.stat().st_size:
+            raise ValueError(f'导出文件为空或不存在，请重新导出 {dst.name}')
+        if dst.exists():
+            raise FileExistsError(f'输出已存在，请换一个文件名 {dst.name}')
+    saved = []
+    try:
+        for src, dst in pairs:
+            saved.append((dst, publish(src, dst)))
+    except BaseException as error:
+        for dst, identity in reversed(saved):
+            try:
+                _discard_owned(dst, identity)
+            except OSError as cleanup:
+                raise OSError(f'导出未完成，无法清理 {dst}，请检查后重试 ({cleanup})') from error
+        raise
 
 
 async def run_job(job,preview=False,report=lambda message:None):
@@ -438,15 +482,17 @@ async def run_job(job,preview=False,report=lambda message:None):
                     await (await dl.value).save_as(temp/out.name)
                 finally:
                     await browser.close()
-            publish(temp/out.name,out)
+            outputs = [(temp / out.name, out)]
             if job.save_project:
-                publish(temp/pack.name,pack)
+                outputs.append((temp / pack.name, pack))
                 info['project']=str(pack)
+            publish_outputs(outputs)
         return dict(output=str(out),bytes=out.stat().st_size,elapsed=round(time.monotonic()-started,2),**info)
 
 
-async def batch(jobs,report=lambda message:None):
-    results=[]
+async def batch(jobs,report=lambda message:None,results=None):
+    if results is None:
+        results=[]
     for i,job in enumerate(jobs,1):
         try:
             result=await run_job(job,report=lambda t:report(f'{i}/{len(jobs)} · {t}'))

@@ -14,8 +14,14 @@ import lyrics_service
 import lyrics_link
 import local_music
 import project_store
+try:
+    import ncmdump
+except ModuleNotFoundError as error:
+    if error.name != 'ncmdump':
+        raise
+    ncmdump = None
+
 PROJECT_LOCK = threading.Lock()
-import ncmdump
 
 ROOT = pathlib.Path(__file__).resolve().parent
 ADDRESS = ('127.0.0.1', 53033)
@@ -130,6 +136,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except OSError:
                 return self.json_response(500, {'error': '写入本地工程备份失败'})
         if self.path == '/api/ncmdump':
+            if ncmdump is None:
+                return self.json_response(415, {'error': '当前安装只支持普通音频，请使用 WAV 或 MP3 等文件'})
             if (self.headers.get('Host') != URL.split('/')[2]
                     or self.headers.get('Origin') != URL.rstrip('/')
                     or self.headers.get_content_type() != 'application/octet-stream'
@@ -242,6 +250,12 @@ class LocalServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = False
 
 def main():
+    if "--check" in sys.argv:
+        for name in ("index.html", "home.js", "one/index.html", "one/library.js", "one/editor.js"):
+            if not (ROOT / name).is_file():
+                raise FileNotFoundError(name)
+        print("MELLOW web files ready | Python", sys.version.split()[0])
+        return
     try:
         server = LocalServer(ADDRESS, Handler)
     except OSError:

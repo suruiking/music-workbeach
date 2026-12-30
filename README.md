@@ -24,6 +24,18 @@
 5. 多首歌可在项目库中勾选，点击「批量成片」，设定模板、画幅、帧率和片段，再启动队列。请保持页面打开，每个任务单独下载。
 6. 项目、队列和成片使用当前站点的 IndexedDB。不同浏览器、端口和电脑不共享数据。项目库中的「备份」可下载含素材的 .mellow 文件，拖回首页即可作为新工程导入。清理站点数据前请备份并下载成片。删除项目不会删除已提交的队列快照，需另行移除队列任务。
 
+## 检查 Windows 启动环境
+
+双击 `MELLOW.cmd` 打开网页。可以先在终端执行 `MELLOW.cmd --check`，只检查 Python 和网页文件。`MELLOW.cmd --no-browser` 会在当前窗口启动独立服务，随后可在浏览器打开 [MELLOW](http://127.0.0.1:53033/)。关闭服务用 Ctrl+C。网页不需要启动 OPC。命令行与 MCP 另需 `.venv-agent` 和 `requirements-agent.txt` 中的依赖。设置 `MELLOW_PYTHON` 可指定 Python 可执行文件。未指定时依次检查项目虚拟环境、`OPC_STUDIO_PYTHON`、本机 Codex 附带的 Python、Windows Python 启动器和系统 Python。仅含普通音频支持的安装也可直接使用 WAV、MP3 等文件。
+
+## 处理导出中断
+
+回到「队列」即可看到中断的任务。已完成的成片可以直接下载。看到「已中断」时点击该行的「重试」。工程指定的选段超出素材时长时，只将对应项标记为失败。请回到工程调整选段，重新加入队列。多个同源窗口共享任务状态，取消任务后旧窗口不能把它改回完成。下载前请勿清理站点数据。
+
+使用 CLI 或 MCP 同时导出视频和工程时，请为两个文件预留空间。任一文件保存失败时会尝试撤销本次写入，已有同名文件会保留。取消后台批量任务后，在当前 MCP 会话用 `mellow_status` 查看 `result.results` 中已完成文件和错误，`remaining` 表示尚未完成的条数。
+
+安装项目依赖和 Playwright 浏览器后，可在项目目录分别运行 `python tests/test_export_reliability.py`、`python tests/queue_recovery.py` 和 `python tests/export_roundtrip.py`。可将 `MELLOW_BROWSER` 设为 `msedge`。测试使用独立浏览器数据和临时静音文件。
+
 ## 自有素材目录
 
 编辑器「匹配歌词和封面」可以读取自有 HTTPS JSON 目录。可先点「填入示例地址」再点「读取目录」。格式见 [示例](media/catalog.json)，每项含 title、artist、album、duration（秒），以及 lrc 字符串或 cover 图片路径。图片应与目录同源，支持 JPEG、PNG 和 WebP。跨域服务需允许浏览器读取资源。只使用已有授权的素材，目录不提供歌曲下载。初次读取需要手动操作，勾选导入时自动查询后会在本地匹配失败时请求该目录。

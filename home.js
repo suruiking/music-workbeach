@@ -33,7 +33,7 @@ function route(){
   window.showLocalMusic(key==='music');
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash===location.hash));
   if(key==='library'||key==='music')refresh();
-  if(key==='queue')refreshJobs();
+  if(key==='queue')openQueue();
   $('default-mode').value=localStorage.mellowMode||'quick';
   $('default-ratio').value=localStorage.mellowRatio||'16:9';
   scrollTo(0,0);
@@ -225,12 +225,54 @@ $('submit').onclick=async()=>{
   $('submit').disabled=true;
   try{
     for(const p of projects)if(selection.has(p.id))await enqueue(p,ratios,$('fps').value,$('preset').value,$('autoLength').value,$('batch-look').value);
+    queueChanged();
     navigate('queue');
     if($('run-now').checked&&!busy)startQueue();
   }finally{$('submit').disabled=false;$('setup').close();await refreshJobs()}
 };
+const updates=window.BroadcastChannel?new BroadcastChannel('mellow-queue'):null;
+const queueChanged=()=>updates?.postMessage('changed');
+if(updates)updates.onmessage=()=>refreshJobs();
+let opening,refreshId=0;
+async function recoverJobs(){
+  let changed=false;
+  for(const j of await run('jobs','getAll')){
+    if(['已完成','编码中'].includes(j.status)||(j.status==='等待中'&&!j.revision)){
+      if(await Library.changeJob(j.id,'recover',{revision:j.revision||0}))changed=true;
+    }
+  }
+  if(changed)queueChanged();
+}
+async function openQueue(){
+  if(!busy && navigator.locks){
+    opening??=navigator.locks.request('mellow-render',{ifAvailable:true},lock=>lock&&recoverJobs())
+      .finally(()=>{opening=null});
+    await opening;
+  }
+  await refreshJobs();
+}
+window.addEventListener('focus',()=>{if(!$('queue').hidden)openQueue()});
+async function updateJob(j,action,data){
+  const result=await Library.changeJob(j.id,action,{revision:j.revision||0,...data});
+  if(result)queueChanged();
+  await refreshJobs();
+  return result;
+}
+async function downloadJob(j){
+  const blob=(await run('outputs','get',j.id))?.blob;
+  if(blob?.size&&(!j.size||blob.size===j.size))return download(blob,j.name);
+  await updateJob(j,'recover');
+  message('成片缓存缺失或不完整，请重试此任务。');
+}
 async function refreshJobs(){
-  jobs=(await run('jobs','getAll')).sort((a,b)=>a.created-b.created);
+  const n=++refreshId;
+  const rows=await run('jobs','getAll');
+  if(n!==refreshId)return;
+  jobs=rows.sort((a,b)=>a.created-b.created);
+  if(current&&!current.cancel&&!jobs.some(j=>j.id===current.id&&j.revision===current.revision&&j.status==='编码中')){
+    current.cancel=true;
+    $('engine').contentWindow?.MellowEngine?.cancel();
+  }
   const list=$('jobs');list.replaceChildren();
   $('count').textContent=jobs.length||'';
   if(!jobs.length)node('div',list,'从音乐项目库选择歌曲，点击「批量成片」加入队列。','empty');
@@ -238,16 +280,16 @@ async function refreshJobs(){
     const row=node('div',list,null,'row');
     const info=node('div',row);
     node('strong',info,j.name);
-    node('small',info,j.id===current?.id?'正在编码…':j.status+(j.size?' · '+(j.size/1048576).toFixed(1)+' MB':'')+(j.error?' · '+j.error:'')).id='job-'+j.id;
-    if(j.status==='已完成')button(row,'下载 MP4',async()=>download((await run('outputs','get',j.id)).blob,j.name),'primary');
-    else if(j.id===current?.id||j.status==='等待中')button(row,'取消',async()=>{
-      if(j.id===current?.id){current.cancel=true;$('engine').contentWindow?.MellowEngine?.cancel()}
-      else{j.status='已取消';await run('jobs','put',j);await refreshJobs()}
+    const status=j.status==='编码中'&&j.id===current?.id?current.progress||'正在编码…':j.status;
+    node('small',info,status+(j.size?' · '+(j.size/1048576).toFixed(1)+' MB':'')+(j.error?' · '+j.error:'')).id='job-'+j.id;
+    if(j.status==='已完成')button(row,'下载 MP4',()=>downloadJob(j),'primary');
+    else if(['等待中','编码中'].includes(j.status))button(row,'取消',()=>updateJob(j,'cancel'));
+    else button(row,'重试',async()=>{
+      if(await updateJob(j,'retry')&&!busy)await startQueue();
     });
-    else button(row,'重试',async()=>{j.status='等待中';j.error='';await run('jobs','put',j);await refreshJobs();if(!busy)startQueue()});
-    if(j.id!==current?.id&&!(busy&&j.status==='等待中'))button(row,'移除',async()=>{
+    if(j.status!=='编码中'&&!(busy&&j.status==='等待中'))button(row,'移除',async()=>{
       if(j.status==='已完成'&&!confirm('同时移除本机缓存的成片？'))return;
-      await run('jobs','delete',j.id);await run('outputs','delete',j.id);await refreshJobs();
+      await updateJob(j,'remove');
     });
   }
   $('run').disabled=busy||!jobs.some(j=>j.status==='等待中');
@@ -256,30 +298,48 @@ async function refreshJobs(){
 async function startQueue(){
   if(busy)return;
   if(!navigator.locks)throw Error('请在本机或 HTTPS 环境打开工作台。');
+  await opening;
   await navigator.locks.request('mellow-render',{ifAvailable:true},async lock=>{
     if(!lock)return message('其他页面正在编码，请稍后重试。');
     busy=true;stop=false;
     const frame=$('engine');
     try{
+      await recoverJobs();
       await refreshJobs();
-      await new Promise(resolve=>{frame.onload=resolve;frame.src='one/?engine=1'});
+      if(!jobs.some(j=>j.status==='等待中'))return;
+      await new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(Error('编码器加载超时，请刷新后重试')),20000);
+        frame.onload=()=>{clearTimeout(timeout);resolve()};
+        frame.src='one/?engine=1';
+      });
+      if(!frame.contentWindow.MellowEngine)throw Error('编码器未加载，请刷新后重试。');
       while(!stop){
-        const j=(await run('jobs','getAll')).sort((a,b)=>a.created-b.created).find(j=>j.status==='等待中');
-        if(!j)break;
-        current={id:j.id,cancel:false};
+        const next=(await run('jobs','getAll')).sort((a,b)=>a.created-b.created).find(j=>j.status==='等待中');
+        if(!next)break;
+        const j=await Library.changeJob(next.id,'claim',{revision:next.revision||0});
+        if(!j)continue;
+        current={id:j.id,revision:j.revision,cancel:false};
+        queueChanged();
         await refreshJobs();
+        const attempt=current;
         try{
+          if(attempt.cancel)continue;
           const blob=await frame.contentWindow.MellowEngine.render(j.project,text=>{
+            if(current!==attempt||attempt.cancel)return;
+            attempt.progress=text;
             const label=$('job-'+j.id);if(label)label.textContent=text;
-          },()=>current.cancel);
-          if(current.cancel||!blob)throw Error('编码已停止');
-          await run('outputs','put',{id:j.id,blob});
-          j.status='已完成';j.size=blob.size;
-        }catch(e){j.status=current.cancel?'已取消':'失败';j.error=current.cancel?'':e.message}
-        await run('jobs','put',j);
-        current=null;await refreshJobs();
+          },()=>attempt.cancel);
+          if(!attempt.cancel)await Library.changeJob(j.id,'complete',{revision:j.revision,blob});
+        }catch(e){
+          const error=e?.name==='QuotaExceededError'?'本机空间不足，请清理后重试':e?.message;
+          await Library.changeJob(j.id,'fail',{revision:j.revision,error});
+        }finally{
+          current=null;
+          queueChanged();
+          await refreshJobs();
+        }
       }
-    }finally{current=null;busy=false;frame.src='about:blank';await refreshJobs()}
+    }finally{current=null;busy=false;frame.onload=null;frame.src='about:blank';await refreshJobs()}
   });
 }
 $('run').onclick=startQueue;

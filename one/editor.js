@@ -182,7 +182,12 @@ window.createEditor=function(api){
           if(p.files.audio?.name?.toLowerCase().endsWith('.ncm'))throw Error('请提供可直接播放的音频');
           await restore(structuredClone(p));
           if(!state.buffer)throw Error('音频分析失败');
-          if(p.cut&&!api.cut)throw Error('选段超出音频时长');
+          const auto=p.autoLength==='0'||p.autoLength==='chorus'||Number(p.autoLength)>0;
+          if(p.cut&&!auto){
+            if(!Number.isFinite(p.cut.start)||!Number.isFinite(p.cut.end)||p.cut.end-p.cut.start<.1)
+              throw Error('选段无效，请选择至少 0.1 秒');
+            if(!api.cut)throw Error('选段超出音频时长');
+          }
           return {duration:state.duration,cut:api.cut};
         },
         async still(offset){
@@ -207,7 +212,7 @@ window.createEditor=function(api){
         encode:report=>api.startExport(report),
         async render(p,report,cancelled){
           report('正在解析素材…');
-          await restore(structuredClone(p));
+          await window.MellowEngine.prepare(p);
           if(cancelled())return;
           return api.startExport(report);
         },cancel:api.cancelExport
